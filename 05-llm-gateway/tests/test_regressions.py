@@ -1,0 +1,81 @@
+import importlib
+import json
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import numpy as np
+import pytest
+
+from src import config
+from src.cache import SemanticCache
+from src.providers import ProviderResponse, OllamaProvider
+
+
+@pytest.fixture
+def cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CACHE_PATH", tmp_path)
+    monkeypatch.setattr(config, "CACHE_ENABLED", True)
+    monkeypatch.setattr(SemanticCache, "_embed", lambda self, text: np.array([1.0, 0.0], dtype=np.float32))
+    return SemanticCache()
+
+
+def test_cache_contexts_are_isolated(cache):
+    cache.put("question", "default", "one")
+    cache.put("question", "forced", "two", context="forced-model")
+    assert cache.get("question")["response"] == "default"
+    assert cache.get("question", context="forced-model")["response"] == "forced"
+    assert cache.get("question", context="different") is None
+
+
+def test_forced_model_does_not_reuse_default_cache(cache, monkeypatch):
+    gateway = importlib.import_module("src.gateway")
+    monkeypatch.setattr(gateway, "_cache", cache)
+    monkeypatch.setattr(config, "LANGFUSE_ENABLED", False)
+    cache.put("question", "default", "one")
+    provider = Mock(return_value=(ProviderResponse("forced", "ollama/local", "ollama", 1, 1), ""))
+    monkeypatch.setattr(gateway, "resilient_complete", provider)
+    result = gateway.process_request("question", force_model="ollama/local")
+    assert not result.cached and result.response == "forced"
+    assert gateway.process_request("question", force_model="ollama/local").cached
+    provider.assert_called_once()
+
+
+def test_concurrent_cache_updates_preserve_rows(cache):
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda i: cache.put(str(i), str(i), "model"), range(20)))
+    restored = SemanticCache()
+    assert len(restored._entries) == 20
+    assert restored._embeddings.shape == (20, 2)
+    assert {entry["prompt"] for entry in restored._entries} == {str(i) for i in range(20)}
+
+
+@pytest.mark.parametrize("vectors", [np.ones((2, 2)), np.array([1, 2]), np.array([[np.nan, 0]])])
+def test_corrupt_cache_is_discarded(cache, vectors):
+    cache._jsonl.write_text(json.dumps({"prompt": "x", "response": "y", "model": "z"}) + "\n")
+    np.save(cache._npy, vectors)
+    restored = SemanticCache()
+    assert restored.get("question") is None
+
+
+def test_initialization_failure_can_reach_fallback(monkeypatch):
+    from src import fallback
+    monkeypatch.setattr(config, "MAX_RETRIES", 0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", "ollama/local")
+    monkeypatch.setattr(fallback, "_breaker", fallback.CircuitBreaker(3, 30))
+    response = ProviderResponse("local answer", "ollama/local", "ollama", 1, 1)
+    provider = Mock(side_effect=[RuntimeError("missing provider configuration"), response])
+    monkeypatch.setattr(fallback, "complete", provider)
+    actual, note = fallback.resilient_complete("gemini-test", "hello")
+    assert actual is response and "respaldo" in note
+    assert provider.call_count == 2
+
+
+@pytest.mark.parametrize("model", ["ollama/local", "ollama:local"])
+def test_ollama_prefixes_are_normalized(monkeypatch, model):
+    client = Mock()
+    client.generate.return_value = {"response": "ok", "prompt_eval_count": 1, "eval_count": 1}
+    monkeypatch.setitem(sys.modules, "ollama", SimpleNamespace(Client=Mock(return_value=client)))
+    OllamaProvider().complete(model, "hello")
+    client.generate.assert_called_once_with(model="local", prompt="hello")

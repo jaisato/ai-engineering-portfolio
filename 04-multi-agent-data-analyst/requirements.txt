@@ -1,0 +1,18 @@
+# --- Orquestación de agentes ---
+langgraph>=0.2.50
+langchain-core>=0.3.0
+
+# --- Sandbox (cliente Docker) ---
+docker>=7.1.0
+
+# --- LLM providers ---
+google-genai>=0.3.0          # Gemini API (Google AI Studio, capa gratuita)
+ollama>=0.3.0                # inferencia local (opcional)
+
+# --- Demo y utilidades ---
+gradio>=4.44
+pandas>=2.2                  # solo para comodidad de previsualización en host
+python-dotenv>=1.0
+
+# --- Observabilidad (opcional) ---
+langfuse>=2.50               # trazas; requiere stack Langfuse (ver docker-compose)

@@ -1,0 +1,21 @@
+# Fine-tuning (ejecutar en GPU: WSL2 local o L4 spot en la nube)
+# Instala Unsloth siguiendo su guía oficial para tu versión de CUDA/torch:
+#   https://github.com/unslothai/unsloth
+unsloth>=2024.11
+trl>=0.12
+transformers>=4.46
+datasets>=2.20
+accelerate>=1.0
+bitsandbytes>=0.44
+peft>=0.13
+
+# Teacher (generación de datos sintéticos)
+google-genai>=0.3.0
+
+# Validación de esquema y demo
+pydantic>=2.7
+gradio>=4.44
+python-dotenv>=1.0
+
+# torch con CUDA se instala aparte (ver README):
+#   uv pip install torch --index-url https://download.pytorch.org/whl/cu124

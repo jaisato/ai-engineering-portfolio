@@ -1,0 +1,37 @@
+# Secrets: never bake them into the image
+.env
+.env.*
+*.env
+!.env.example
+
+# VCS / CI metadata
+.git
+.gitignore
+.github
+.dockerignore
+
+# Python caches and local environments
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Raw sources and heavy artifacts. data/chunks.jsonl (BM25 index produced by
+# the ingest) is kept because the API reads it at runtime and there is no volume.
+data/raw
+qdrant_storage
+outputs
+storage
+wandb
+*.safetensors
+*.bin
+*.pt
+*.gguf
+*.log
+
+# Not needed inside the image
+tests
+docker-compose*.yml

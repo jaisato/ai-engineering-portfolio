@@ -1,0 +1,53 @@
+from pathlib import Path
+from unittest.mock import Mock
+import pytest
+from src import config
+from src.sandbox import run_code
+
+@pytest.fixture
+def fake_docker(tmp_path, monkeypatch):
+    client = Mock()
+    container = client.containers.run.return_value
+    container.wait.return_value = {"StatusCode": 0}
+    container.logs.return_value = b""
+    monkeypatch.setattr("docker.from_env", lambda: client)
+    monkeypatch.setattr(config, "WORKDIR", tmp_path / "runs")
+    return client, container
+
+@pytest.mark.parametrize("name", ["script.py", "out", "quote's.csv"])
+def test_filename_cannot_overwrite_wrapper_or_break_python(tmp_path, fake_docker, name):
+    client, container = fake_docker
+    data = tmp_path / name
+    data.write_text("original dataset")
+    result = run_code("pass", data)
+    assert result.ok
+    volumes = client.containers.run.call_args.kwargs["volumes"]
+    script = next(Path(p) for p, spec in volumes.items() if spec["bind"] == "/work/script.py")
+    dataset = next(Path(p) for p, spec in volumes.items() if spec["bind"].startswith("/data/"))
+    assert dataset.read_text() == "original dataset"
+    compile(script.read_text(), str(script), "exec")
+    container.remove.assert_called_once_with(force=True)
+    client.close.assert_called_once()
+
+def test_logs_failure_still_removes_container(tmp_path, fake_docker):
+    client, container = fake_docker
+    container.logs.side_effect = RuntimeError("log failed")
+    data = tmp_path / "data.csv"
+    data.write_text("x")
+    assert not run_code("pass", data).ok
+    container.remove.assert_called_once_with(force=True)
+    client.close.assert_called_once()
+
+def test_symlinks_are_not_exposed_as_figures(tmp_path, fake_docker):
+    client, container = fake_docker
+    outside = tmp_path / "private.txt"
+    outside.write_text("not an output")
+    def wait(**kwargs):
+        volumes = client.containers.run.call_args.kwargs["volumes"]
+        out = next(Path(p) for p, spec in volumes.items() if spec["bind"] == "/out")
+        (out / "unsafe.png").symlink_to(outside)
+        return {"StatusCode": 0}
+    container.wait.side_effect = wait
+    data = tmp_path / "data.csv"
+    data.write_text("x")
+    assert run_code("pass", data).figures == []

@@ -1,0 +1,35 @@
+name: Evaluación de regresión LLM
+
+# Puerta de calidad: en cada push/PR pasamos el conjunto dorado por el gateway y
+# un modelo juez puntúa. Si la calidad media cae por debajo del umbral, el build falla.
+on:
+  push:
+    branches: [main]
+    paths: ["05-llm-gateway/**"]
+  pull_request:
+    paths: ["05-llm-gateway/**"]
+  workflow_dispatch:
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: 05-llm-gateway
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      EVAL_THRESHOLD: "3.5"
+      CACHE_ENABLED: "false"
+      # Acotamos coste en CI enrutando a modelos baratos (la lógica del pipeline es la misma).
+      ROUTER_STRONG_MODEL: "gemini-2.5-flash"
+      ROUTER_CHEAP_MODEL: "gemini-2.5-flash-lite"
+      FALLBACK_MODEL: "gemini-2.5-flash-lite"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+      - name: Ejecutar evaluación (puerta de calidad)
+        run: python -m eval.ci_eval

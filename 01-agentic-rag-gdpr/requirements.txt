@@ -1,0 +1,26 @@
+# --- Núcleo RAG ---
+qdrant-client>=1.12,<2.0
+FlagEmbedding>=1.3.0           # BGE-M3 (embeddings) + BGE reranker
+rank-bm25>=0.2.2              # recuperación dispersa (BM25)
+langgraph>=0.2.50            # capa agéntica
+langchain-core>=0.3.0
+
+# --- LLM providers ---
+google-genai>=0.3.0          # Gemini API (Google AI Studio)
+ollama>=0.3.0                # inferencia local (opcional)
+
+# --- API y demo ---
+fastapi>=0.115
+uvicorn[standard]>=0.30
+gradio>=4.44
+pydantic>=2.7
+
+# --- Evaluación ---
+ragas>=0.2.0
+datasets>=2.20
+langchain-google-genai>=2.0.0
+
+# --- Utilidades ---
+python-dotenv>=1.0
+# torch se instala APARTE con CUDA (ver README): 
+#   uv pip install torch --index-url https://download.pytorch.org/whl/cu124

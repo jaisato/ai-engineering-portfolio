@@ -1,0 +1,42 @@
+"""Configuración del gateway LLM multi-proveedor."""
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+
+# --- Proveedores ---
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+
+# --- Routing ---
+# El router decide qué modelo atiende cada petición. Idea clave del proyecto:
+# no todo necesita el modelo más caro. Lo barato (o el SLM del Proyecto 2)
+# atiende lo simple; lo fuerte se reserva para lo complejo.
+ROUTER_MODE = os.getenv("ROUTER_MODE", "rules")          # rules | slm
+ROUTER_STRONG_MODEL = os.getenv("ROUTER_STRONG_MODEL", "gemini-2.5-pro")
+ROUTER_CHEAP_MODEL = os.getenv("ROUTER_CHEAP_MODEL", "gemini-2.5-flash")
+ROUTER_LENGTH_THRESHOLD = int(os.getenv("ROUTER_LENGTH_THRESHOLD", "320"))  # chars
+# Modelo clasificador para ROUTER_MODE=slm (p. ej. el SLM afinado del Proyecto 2 servido por Ollama)
+ROUTER_SLM_MODEL = os.getenv("ROUTER_SLM_MODEL", "ollama/qwen3:4b")
+
+# --- Caché semántica ---
+CACHE_ENABLED = os.getenv("CACHE_ENABLED", "true").lower() == "true"
+CACHE_THRESHOLD = float(os.getenv("CACHE_THRESHOLD", "0.92"))   # similitud coseno mínima
+CACHE_EMBED_MODEL = os.getenv("CACHE_EMBED_MODEL", "BAAI/bge-small-en-v1.5")
+CACHE_PATH = Path(os.getenv("CACHE_PATH", str(DATA_DIR / "cache")))
+
+# --- Resiliencia (fallback + circuit breaker) ---
+MAX_RETRIES = int(os.getenv("MAX_RETRIES", "2"))
+RETRY_BACKOFF = float(os.getenv("RETRY_BACKOFF", "0.5"))        # segundos (exponencial)
+CIRCUIT_FAIL_THRESHOLD = int(os.getenv("CIRCUIT_FAIL_THRESHOLD", "3"))
+CIRCUIT_COOLDOWN = int(os.getenv("CIRCUIT_COOLDOWN", "30"))     # segundos
+# Modelo de respaldo si el primario falla o su circuito está abierto.
+FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "gemini-2.5-flash")
+
+# --- Observabilidad (opcional) ---
+LANGFUSE_ENABLED = os.getenv("LANGFUSE_ENABLED", "false").lower() == "true"

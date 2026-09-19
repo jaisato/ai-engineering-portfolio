@@ -1,0 +1,9 @@
+services:
+  app:
+    build: .
+    environment:
+      - VLM_BACKEND=${VLM_BACKEND:-gemini}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-2.5-flash}
+    ports:
+      - "7860:7860"

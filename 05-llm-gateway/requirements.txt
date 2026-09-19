@@ -1,0 +1,20 @@
+# --- API ---
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+
+# --- Proveedores LLM ---
+google-genai>=0.3.0          # Gemini (Google AI Studio, capa gratuita)
+ollama>=0.3.0                # inferencia local (router SLM y respaldo)
+# litellm>=1.50              # opcional: añade decenas de proveedores con un cliente
+
+# --- Caché semántica ---
+fastembed>=0.4.0             # embeddings ONNX en CPU (sin torch)
+numpy>=1.26
+
+# --- Cliente de ejemplo y utilidades ---
+requests>=2.31
+python-dotenv>=1.0
+
+# --- Observabilidad (opcional) ---
+langfuse>=2.50

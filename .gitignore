@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# Entornos y secretos (solo se versionan los ejemplos)
+.env
+.env.*
+*.env
+!.env.example
+!.env.*.example
+!*.env.example
+
+# Datos: ignorados por defecto en cualquier subproyecto; solo se conservan los
+# placeholders .gitkeep para que existan los directorios.
+**/data/**
+!**/data/**/
+!**/data/**/.gitkeep
+**/runs/**
+!**/runs/**/
+!**/runs/**/.gitkeep
+*.csv
+*.parquet
+
+# Artefactos pesados
+*.gguf
+*.safetensors
+*.bin
+*.pt
+outputs/
+storage/
+checkpoints/
+models/
+qdrant_storage/
+.qdrant/
+chroma_db/
+.langfuse-db/
+langfuse_postgres/
+
+# Logs
+*.log
+wandb/
+
+# IDE / SO
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,17 @@
+# Backend frontera
+google-genai>=0.3.0
+
+# Backend local (VLM en GPU). transformers reciente para AutoModelForImageTextToText.
+transformers>=4.49
+accelerate>=1.0
+bitsandbytes>=0.44          # cuantización 4-bit del VLM local
+pillow>=10.3
+qwen-vl-utils>=0.0.8        # utilidades para la familia Qwen2.5-VL (si usas ese modelo)
+
+# Validación y demo
+pydantic>=2.7
+gradio>=4.44
+python-dotenv>=1.0
+
+# torch con CUDA aparte (ver README):
+#   uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124

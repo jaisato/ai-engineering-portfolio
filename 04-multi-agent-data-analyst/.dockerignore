@@ -1,0 +1,35 @@
+# Secrets: never bake them into the image
+.env
+.env.*
+*.env
+!.env.example
+
+# VCS / CI metadata
+.git
+.gitignore
+.github
+.dockerignore
+
+# Python caches and local environments
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Runs are a bind mount (./runs:/app/runs); heavy artifacts are never baked in
+runs
+data
+outputs
+storage
+wandb
+*.safetensors
+*.bin
+*.pt
+*.log
+
+# Not needed inside the image (the sandbox has its own Dockerfile/context)
+tests
+docker-compose*.yml

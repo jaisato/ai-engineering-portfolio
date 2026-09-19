@@ -1,0 +1,6 @@
+# Dependencias mínimas para servir el modelo ya exportado a GGUF (sin Unsloth/training).
+gradio>=4.44
+pydantic>=2.7
+python-dotenv>=1.0
+# Para servir GGUF: usa Ollama (recomendado) o llama-cpp-python:
+# llama-cpp-python>=0.3.0

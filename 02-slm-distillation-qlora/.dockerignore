@@ -1,0 +1,37 @@
+# Secrets: never bake them into the image
+.env
+.env.*
+*.env
+!.env.example
+
+# VCS / CI metadata
+.git
+.gitignore
+.github
+.dockerignore
+
+# Python caches and local environments
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Training data, checkpoints and heavy artifacts (this image only serves inference)
+data
+outputs
+checkpoints
+models
+storage
+wandb
+*.safetensors
+*.bin
+*.pt
+*.gguf
+*.log
+
+# Not needed inside the image
+tests
+docker-compose*.yml
