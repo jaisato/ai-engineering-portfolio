@@ -2,8 +2,12 @@ services:
   app:
     build: .
     ports:
-      - "7860:7860"
+      # Solo localhost: la app controla el daemon Docker del host (socket montado).
+      - "127.0.0.1:7860:7860"
     env_file: .env
+    environment:
+      # Los bind mounts del sandbox los resuelve el daemon del HOST: ruta real de ./runs.
+      SANDBOX_HOST_WORKDIR: ${PWD}/runs
     volumes:
       # Permite a la app lanzar contenedores-sandbox usando el Docker del host.
       # Nota de seguridad: montar el socket da privilegios; en producción usa un

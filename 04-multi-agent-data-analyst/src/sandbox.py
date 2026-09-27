@@ -3,7 +3,7 @@
 Por qué importa: dejar que un LLM genere y ejecute código arbitrario es la parte
 más peligrosa de un agente analista. Aislamos con Docker:
   - SIN red (network_disabled=True): el código no puede exfiltrar datos ni llamar fuera.
-  - Límites de CPU y memoria: evita que un bucle infinito tumbe la máquina.
+  - Límites de CPU, memoria y procesos: evita que un bucle infinito tumbe la máquina.
   - Datos montados READ-ONLY: el código no puede corromper el dataset original.
   - Usuario sin privilegios y timeout duro.
   - Captura de stdout/stderr y de figuras generadas (PNG).
@@ -64,6 +64,15 @@ def run_code(code: str, data_path: Path) -> ExecutionResult:
     (host_dir / "script.py").write_text(wrapper, encoding="utf-8")
     out_dir = host_dir / "out"
     out_dir.mkdir(exist_ok=True)
+    # El sandbox corre como uid 1000; si la app corre con otro uid (p. ej. root
+    # dentro de docker-compose) no podría escribir las figuras.
+    out_dir.chmod(0o777)
+
+    def daemon_path(path: Path) -> str:
+        """Ruta que el daemon Docker debe montar (ver SANDBOX_HOST_WORKDIR)."""
+        if not config.SANDBOX_HOST_WORKDIR:
+            return str(path)
+        return str(Path(config.SANDBOX_HOST_WORKDIR) / path.relative_to(config.WORKDIR))
 
     client = None
     container = None
@@ -73,9 +82,9 @@ def run_code(code: str, data_path: Path) -> ExecutionResult:
             image=config.SANDBOX_IMAGE,
             command=["python", "/work/script.py"],
             volumes={
-                str(host_dir / "script.py"): {"bind": "/work/script.py", "mode": "ro"},
-                str(data_dst): {"bind": f"/data/{data_path.name}", "mode": "ro"},
-                str(out_dir): {"bind": "/out", "mode": "rw"},
+                daemon_path(host_dir / "script.py"): {"bind": "/work/script.py", "mode": "ro"},
+                daemon_path(data_dst): {"bind": f"/data/{data_path.name}", "mode": "ro"},
+                daemon_path(out_dir): {"bind": "/out", "mode": "rw"},
             },
             working_dir="/work",
             cap_drop=["ALL"],
@@ -83,6 +92,7 @@ def run_code(code: str, data_path: Path) -> ExecutionResult:
             network_disabled=True,                 # SIN red
             mem_limit=config.SANDBOX_MEM,           # límite de memoria
             nano_cpus=int(float(config.SANDBOX_CPUS) * 1e9),
+            pids_limit=config.SANDBOX_PIDS,         # evita fork bombs
             user="1000:1000",                       # sin privilegios
             detach=True,
         )
