@@ -79,3 +79,33 @@ def test_ollama_prefixes_are_normalized(monkeypatch, model):
     monkeypatch.setitem(sys.modules, "ollama", SimpleNamespace(Client=Mock(return_value=client)))
     OllamaProvider().complete(model, "hello")
     client.generate.assert_called_once_with(model="local", prompt="hello")
+
+
+def _api_client(monkeypatch, key=""):
+    from fastapi.testclient import TestClient
+
+    gateway = importlib.import_module("src.gateway")
+    monkeypatch.setattr(config, "GATEWAY_API_KEY", key)
+    monkeypatch.setattr(config, "GATEWAY_ALLOWED_MODELS", [])
+    result = gateway.GatewayResult("ok", "gemini-2.5-flash", "gemini", False, 1, 0.0, 0.0, "test")
+    process = Mock(return_value=result)
+    monkeypatch.setattr(gateway, "process_request", process)
+    return TestClient(gateway.app), process
+
+
+def test_api_key_is_enforced_when_configured(monkeypatch):
+    client, process = _api_client(monkeypatch, key="s3cret")
+    assert client.post("/v1/chat", json={"prompt": "hola"}).status_code == 401
+    assert client.get("/stats", headers={"Authorization": "Bearer nope"}).status_code == 401
+    ok = client.post("/v1/chat", json={"prompt": "hola"}, headers={"Authorization": "Bearer s3cret"})
+    assert ok.status_code == 200
+    process.assert_called_once()
+
+
+def test_force_model_must_be_allowlisted(monkeypatch):
+    client, process = _api_client(monkeypatch)
+    rejected = client.post("/v1/chat", json={"prompt": "hola", "force_model": "gpt-4-32k"})
+    assert rejected.status_code == 400
+    process.assert_not_called()
+    allowed = client.post("/v1/chat", json={"prompt": "hola", "force_model": config.ROUTER_CHEAP_MODEL})
+    assert allowed.status_code == 200

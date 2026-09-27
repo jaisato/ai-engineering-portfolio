@@ -22,9 +22,12 @@ gcloud run deploy llm-gateway \
   --max-instances 5 \
   --memory 1Gi \
   --set-env-vars ROUTER_MODE=rules,ROUTER_STRONG_MODEL=gemini-2.5-pro,ROUTER_CHEAP_MODEL=gemini-2.5-flash \
-  --set-secrets GEMINI_API_KEY=gemini-api-key:latest
+  --set-secrets GEMINI_API_KEY=gemini-api-key:latest,GATEWAY_API_KEY=gateway-api-key:latest
 ```
-> Guarda la clave en Secret Manager: `gcloud secrets create gemini-api-key --data-file=-`
+> Guarda las claves en Secret Manager: `gcloud secrets create gemini-api-key --data-file=-`
+> y `gcloud secrets create gateway-api-key --data-file=-`. Con `--allow-unauthenticated`
+> el servicio es público: `GATEWAY_API_KEY` es lo único que impide que cualquiera gaste
+> tu cuota de Gemini. Los clientes envían `Authorization: Bearer <GATEWAY_API_KEY>`.
 
 ## 3. Caché en Cloud Run
 El contenedor es efímero: la caché en disco (`data/cache`) se pierde al escalar a cero.

@@ -11,7 +11,7 @@ Dos rutas según cuánto control quieras.
    aws ecr get-login-password | docker login --username AWS --password-stdin <ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com
    docker push <ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com/llm-gateway:latest
    ```
-2. Crea un servicio App Runner desde esa imagen (puerto 8000). Inyecta `GEMINI_API_KEY`
+2. Crea un servicio App Runner desde esa imagen (puerto 8000). Inyecta `GEMINI_API_KEY` y `GATEWAY_API_KEY`
    desde **AWS Secrets Manager** y las variables de routing como configuración del servicio.
 3. App Runner gestiona HTTPS y autoescalado; puede escalar a baja concurrencia para abaratar.
 

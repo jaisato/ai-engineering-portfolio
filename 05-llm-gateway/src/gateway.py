@@ -13,12 +13,14 @@ FastAPI como por la evaluación de regresión en CI (eval/ci_eval.py).
 from __future__ import annotations
 
 import json
+import logging
+import secrets
 import threading
 import time
 from dataclasses import asdict, dataclass
 
-from fastapi import FastAPI
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
 
 from src import config, costs
 from src.cache import SemanticCache
@@ -141,11 +143,32 @@ def stats_snapshot() -> dict:
 # FastAPI
 # --------------------------------------------------------------------------- #
 app = FastAPI(title="LLM Gateway", version="1.0.0")
+_log = logging.getLogger("llm_gateway")
+if not config.GATEWAY_API_KEY:
+    _log.warning("GATEWAY_API_KEY no definido: la API queda abierta (solo para uso local).")
+
+
+def require_api_key(authorization: str | None = Header(default=None)) -> None:
+    expected = config.GATEWAY_API_KEY
+    if not expected:
+        return
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not secrets.compare_digest(token.encode(), expected.encode()):
+        raise HTTPException(401, "API key inválida o ausente", headers={"WWW-Authenticate": "Bearer"})
+
+
+def allowed_models() -> set[str]:
+    if config.GATEWAY_ALLOWED_MODELS:
+        return set(config.GATEWAY_ALLOWED_MODELS)
+    return set(costs.PRICES) | {
+        config.ROUTER_STRONG_MODEL, config.ROUTER_CHEAP_MODEL,
+        config.FALLBACK_MODEL, config.ROUTER_SLM_MODEL,
+    }
 
 
 class ChatRequest(BaseModel):
-    prompt: str
-    task_hint: str | None = None
+    prompt: str = Field(min_length=1, max_length=config.MAX_PROMPT_CHARS)
+    task_hint: str | None = Field(default=None, max_length=64)
     force_model: str | None = None
     use_cache: bool = True
 
@@ -155,12 +178,16 @@ def health() -> dict:
     return {"status": "ok"}
 
 
-@app.post("/v1/chat")
+@app.post("/v1/chat", dependencies=[Depends(require_api_key)])
 def chat(req: ChatRequest) -> dict:
+    # force_model sin restricciones permitiría a cualquier cliente elegir el modelo
+    # más caro o uno arbitrario del proveedor (LiteLLM/Ollama).
+    if req.force_model is not None and req.force_model not in allowed_models():
+        raise HTTPException(400, "force_model no permitido")
     result = process_request(req.prompt, req.task_hint, req.force_model, req.use_cache)
     return asdict(result)
 
 
-@app.get("/stats")
+@app.get("/stats", dependencies=[Depends(require_api_key)])
 def stats() -> dict:
     return stats_snapshot()
