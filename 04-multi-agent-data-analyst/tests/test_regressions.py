@@ -51,3 +51,15 @@ def test_symlinks_are_not_exposed_as_figures(tmp_path, fake_docker):
     data = tmp_path / "data.csv"
     data.write_text("x")
     assert run_code("pass", data).figures == []
+
+def test_sandbox_limits_and_host_path_translation(tmp_path, fake_docker, monkeypatch):
+    client, container = fake_docker
+    monkeypatch.setattr(config, "SANDBOX_HOST_WORKDIR", "/srv/project/runs")
+    data = tmp_path / "data.csv"
+    data.write_text("x")
+    assert run_code("pass", data).ok
+    kwargs = client.containers.run.call_args.kwargs
+    assert kwargs["pids_limit"] == config.SANDBOX_PIDS
+    assert kwargs["network_disabled"] is True
+    for host_path in kwargs["volumes"]:
+        assert host_path.startswith("/srv/project/runs/")

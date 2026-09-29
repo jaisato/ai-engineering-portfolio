@@ -38,5 +38,14 @@ CIRCUIT_COOLDOWN = int(os.getenv("CIRCUIT_COOLDOWN", "30"))     # segundos
 # Modelo de respaldo si el primario falla o su circuito está abierto.
 FALLBACK_MODEL = os.getenv("FALLBACK_MODEL", "gemini-2.5-flash")
 
+# --- Seguridad de la API ---
+# Si se define, /v1/chat y /stats exigen "Authorization: Bearer <GATEWAY_API_KEY>".
+# Obligatorio en cualquier despliegue público: sin él, cualquiera gasta tu cuota LLM.
+GATEWAY_API_KEY = os.getenv("GATEWAY_API_KEY", "")
+# Modelos que un cliente puede pedir con `force_model` (CSV). Vacío = los modelos
+# configurados arriba + los de la tabla de precios.
+GATEWAY_ALLOWED_MODELS = [m.strip() for m in os.getenv("GATEWAY_ALLOWED_MODELS", "").split(",") if m.strip()]
+MAX_PROMPT_CHARS = int(os.getenv("MAX_PROMPT_CHARS", "32000"))
+
 # --- Observabilidad (opcional) ---
 LANGFUSE_ENABLED = os.getenv("LANGFUSE_ENABLED", "false").lower() == "true"

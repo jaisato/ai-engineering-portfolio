@@ -60,6 +60,8 @@ El tercer ejemplo del cliente es un casi-duplicado del primero: deberías ver un
 Consulta las métricas acumuladas en cualquier momento:
 ```bash
 curl http://localhost:8000/stats
+# si defines GATEWAY_API_KEY (obligatorio en despliegues públicos):
+curl -H "Authorization: Bearer $GATEWAY_API_KEY" http://localhost:8000/stats
 ```
 
 ### Routing con el SLM del Proyecto 2 (sinergia)
