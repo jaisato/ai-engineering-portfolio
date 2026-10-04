@@ -4,7 +4,7 @@ Una **API unificada** delante de varios proveedores de LLM (Gemini, Ollama local
 opcionalmente, cualquiera vía LiteLLM) que añade lo que un equipo necesita para usar
 LLMs en serio: **routing inteligente**, **caché semántica**, **resiliencia**
 (reintentos + circuit breaker + respaldo), **observabilidad** y una **puerta de
-calidad en CI** que impide desplegar regresiones.
+calidad** (evaluación con un modelo juez) que se lanza a mano antes de desplegar.
 
 Este proyecto es el "tejado" que conecta el resto del portfolio: reutiliza la
 abstracción de proveedores del Proyecto 1 y puede usar el **SLM afinado del Proyecto 2**
@@ -18,7 +18,7 @@ como clasificador del router.
 | **Caché semántica** | Re-pagar respuestas a preguntas casi idénticas | `src/cache.py` |
 | **Reintentos + circuit breaker + respaldo** | Caídas y 429 del proveedor tumban tu app | `src/fallback.py` |
 | **Métricas de coste y ahorro** | No saber cuánto gastas ni cuánto ahorras | `src/costs.py`, `/stats` |
-| **Eval de regresión en CI** | Un cambio de prompt/modelo degrada la calidad sin avisar | `eval/`, `.github/workflows/eval.yml` |
+| **Eval de regresión con LLM juez** | Un cambio de prompt/modelo degrada la calidad sin avisar | `eval/` |
 | **Observabilidad (Langfuse)** | No poder depurar qué pasó en cada petición | `src/gateway.py` |
 
 ## Arquitectura
@@ -81,22 +81,43 @@ No hay "tests verdes" clásicos para LLMs. La puerta de calidad funciona así:
 2. `eval/ci_eval.py` pasa cada prompt por el gateway (caché desactivada) y un **modelo
    juez** puntúa la respuesta de 1 a 5 contra la rúbrica.
 3. Si la **media cae por debajo del umbral** (`EVAL_THRESHOLD`, por defecto 3.5), el
-   proceso devuelve código de salida ≠ 0 → **el build de CI falla**.
+   proceso devuelve código de salida ≠ 0, así que puede bloquear un despliegue.
+
+**No se ejecuta en CI.** Cada caso hace dos llamadas reales a Gemini (la respuesta y el
+juez), así que necesita `GEMINI_API_KEY` y la nota cambia de una ejecución a otra. Con
+un modelo falso la nota la fijarían los propios fixtures y la puerta pasaría siempre.
+Lánzala a mano antes de cambiar prompts, modelos o routing, desde `05-llm-gateway/` y
+con `GEMINI_API_KEY` en `.env` o en el entorno:
 
 ```bash
-GEMINI_API_KEY=... python -m eval.ci_eval
+python -m eval.ci_eval
 ```
 
-`.github/workflows/eval.yml` lo ejecuta en cada push/PR que toque este proyecto,
-acotando el coste enrutando a modelos baratos en CI. Añade tu `GEMINI_API_KEY` como
-*secret* del repositorio.
+Para acotar el coste, enruta a los modelos baratos (el juez sigue siendo `JUDGE_MODEL`,
+por defecto `gemini-2.5-flash`):
+
+```bash
+ROUTER_STRONG_MODEL=gemini-2.5-flash ROUTER_CHEAP_MODEL=gemini-2.5-flash-lite \
+FALLBACK_MODEL=gemini-2.5-flash-lite python -m eval.ci_eval
+```
+
+## Tests y CI
+
+```bash
+PYTHONPATH=. python -m pytest tests -q
+```
+
+Los tests simulan los proveedores y los embeddings: no necesitan red, claves ni
+modelos. El workflow `ci` de la raíz del repo (`.github/workflows/ci.yml`) los ejecuta
+en cada push y PR, junto con `ruff check .` y `python -m compileall`, con Python 3.11.
+La evaluación con LLM juez se queda fuera, como se explica arriba.
 
 ## Decisiones de ingeniería
 
 - **Caché semántica en CPU con fastembed**, índice numpy + persistencia en disco: arranca
   en cualquier máquina sin servicios extra. A escala se sustituye por Qdrant (mismo principio).
 - **Núcleo desacoplado** (`process_request`) reutilizado por la API *y* por la evaluación,
-  para que CI no necesite levantar un servidor.
+  para que la evaluación no necesite levantar un servidor.
 - **Circuit breaker por proveedor**: deja de martillear un servicio caído durante un
   enfriamiento y usa el modelo de respaldo, en lugar de propagar el fallo al usuario.
 - **Coste y ahorro medibles**: el valor de un gateway se justifica con números (`/stats`),
