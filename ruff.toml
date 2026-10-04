@@ -1,0 +1,26 @@
+# Configuración de ruff para los cinco subproyectos (la ejecuta el job de lint
+# del CI compartido desde el directorio de cada uno; ruff la encuentra como
+# ancestro).
+#
+# Hasta la adopción del workflow reutilizable, `ruff check` era informativo
+# (continue-on-error) y el código no pasaba estas reglas. Para que el lint sea
+# bloqueante sin tocar el código se ignoran solo las que fallan hoy; el resto
+# de reglas por defecto de ruff sí se exigen. Al limpiar el código
+# (`ruff check --fix` resuelve I001, F401, FURB188 y RUF100), elimina la regla
+# de esta lista.
+[lint]
+ignore = [
+  "I001",    # import block un-sorted (6 ficheros)
+  "BLE001",  # catch-all `except Exception` en handlers, demos y evaluadores
+  "S110",    # try/except/pass en src/evaluate.py (02, 03) y src/gateway.py (05)
+  "FURB188", # slice en vez de str.removeprefix() (02, 03)
+  "RUF100",  # `# noqa: BLE001` de 05/src/fallback.py queda sin uso al ignorar BLE001
+]
+
+[lint.per-file-ignores]
+"02-slm-distillation-qlora/src/evaluate.py" = ["F401"]        # pathlib.Path sin usar
+"02-slm-distillation-qlora/src/infer.py" = ["F401"]           # json sin usar
+"02-slm-distillation-qlora/src/train_qlora.py" = ["F401"]     # json sin usar
+"03-multimodal-doc-intelligence/app.py" = ["F401"]            # json sin usar
+"03-multimodal-doc-intelligence/src/evaluate.py" = ["F401"]   # pathlib.Path sin usar
+"04-multi-agent-data-analyst/tests/test_regressions.py" = ["RUF059"] # `container` desempaquetado sin usar
