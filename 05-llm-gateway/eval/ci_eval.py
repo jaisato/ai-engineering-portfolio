@@ -50,7 +50,7 @@ def _judge(prompt: str, rubric: str, answer: str) -> tuple[int, str]:
     try:
         data = json.loads(txt)
         return int(data["score"]), str(data.get("reason", ""))
-    except Exception:
+    except Exception:  # noqa: BLE001  # una respuesta del juez que no se puede interpretar puntúa 1
         return 1, f"juez ilegible: {txt[:120]}"
 
 

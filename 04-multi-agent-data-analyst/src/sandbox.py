@@ -99,12 +99,12 @@ def run_code(code: str, data_path: Path) -> ExecutionResult:
         try:
             res = container.wait(timeout=config.SANDBOX_TIMEOUT)
             exit_code = res.get("StatusCode", 1)
-        except Exception:
+        except Exception:  # noqa: BLE001  # cualquier fallo esperando (normalmente el timeout) mata el contenedor
             container.kill()
             exit_code = 124  # timeout
         logs = container.logs(stdout=True, stderr=False).decode("utf-8", "ignore")
         errs = container.logs(stdout=False, stderr=True).decode("utf-8", "ignore")
-    except Exception as e:  # p. ej. imagen no construida
+    except Exception as e:  # noqa: BLE001  # cualquier fallo de Docker (p. ej. imagen no construida) es una ejecución fallida
         return ExecutionResult(False, "", f"Fallo al ejecutar el sandbox: {e}", [])
     finally:
         if container is not None:

@@ -40,8 +40,7 @@ def _clean(text: str) -> str:
     text = text.strip()
     if text.startswith("```"):
         text = text.split("```", 2)[1]
-        if text.startswith("json"):
-            text = text[4:]
+        text = text.removeprefix("json")
     return text.strip().strip("`").strip()
 
 
@@ -69,5 +68,5 @@ if __name__ == "__main__":
     print(raw)
     try:
         print("\n[válido]", Document.model_validate_json(raw).model_dump())
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  # CLI de prueba: informa de cualquier salida inválida
         print("\n[inválido]", e)

@@ -124,7 +124,7 @@ def _maybe_langfuse(prompt, resp, cost, reason) -> None:  # pragma: no cover
         lf.trace(name="gateway", input=prompt, output=resp.text,
                  metadata={"model": resp.model, "provider": resp.provider,
                            "cost_usd": cost, "reason": reason})
-    except Exception:
+    except Exception:  # noqa: BLE001, S110  # telemetría opcional: Langfuse nunca debe romper el gateway
         pass
 
 

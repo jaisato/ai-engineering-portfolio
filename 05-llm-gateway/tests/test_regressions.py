@@ -10,7 +10,7 @@ import pytest
 
 from src import config
 from src.cache import SemanticCache
-from src.providers import ProviderResponse, OllamaProvider
+from src.providers import OllamaProvider, ProviderResponse
 
 
 @pytest.fixture

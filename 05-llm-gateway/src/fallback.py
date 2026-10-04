@@ -74,7 +74,7 @@ def resilient_complete(model: str, prompt: str) -> tuple[ProviderResponse, str]:
 
     try:
         return _call_with_retries(model, prompt), note
-    except Exception as e:                       # noqa: BLE001
+    except Exception as e:
         if model != config.FALLBACK_MODEL:
             note = f"primario falló ({e}); uso respaldo '{config.FALLBACK_MODEL}'"
             return _call_with_retries(config.FALLBACK_MODEL, prompt), note

@@ -9,7 +9,6 @@ Estructura esperada de data/eval/labels.jsonl:
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from src import config
 from src.schema import Document
@@ -52,7 +51,7 @@ def run(backend: str) -> dict:
             pred = predict(it["image"])
             valid += 1
             acc += field_accuracy(pred, it["gold"])
-        except Exception:
+        except Exception:  # noqa: BLE001, S110  # una predicción que falla o no valida cuenta como inválida
             pass
     n = len(items)
     return {"backend": backend, "json_valid_rate": valid / n, "field_accuracy": acc / n, "n": n}
