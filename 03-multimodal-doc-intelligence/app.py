@@ -2,8 +2,6 @@
 El backend (Gemini o VLM local) se elige por env var VLM_BACKEND."""
 from __future__ import annotations
 
-import json
-
 import gradio as gr
 
 from src import config

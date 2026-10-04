@@ -1,8 +1,6 @@
 """Inferencia con el student fine-tuneado (adaptadores LoRA sobre el base 4-bit)."""
 from __future__ import annotations
 
-import json
-
 from src import config
 from src.schema import Invoice
 
@@ -38,5 +36,5 @@ if __name__ == "__main__":
     print(raw)
     try:
         print("\n[válido]", Invoice.model_validate_json(raw).model_dump())
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  # CLI de prueba: informa de cualquier salida inválida
         print("\n[inválido]", e)

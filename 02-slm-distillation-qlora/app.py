@@ -31,7 +31,7 @@ def run(invoice_text: str):
     try:
         obj = Invoice.model_validate_json(raw)
         return json.dumps(obj.model_dump(), indent=2, ensure_ascii=False)
-    except Exception:
+    except Exception:  # noqa: BLE001  # demo: cualquier salida que no valide se devuelve cruda
         return raw  # devuelve crudo si no valida (útil para depurar)
 
 

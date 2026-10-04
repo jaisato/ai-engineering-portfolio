@@ -6,8 +6,6 @@ en 4-bit + adaptadores LoRA cabe holgadamente en los 8 GB de una RTX 4070 Laptop
 Ejecuta esto en tu GPU local (WSL2) o en una L4 spot en la nube (ver deploy/)."""
 from __future__ import annotations
 
-import json
-
 from src import config
 
 
@@ -28,7 +26,11 @@ def load_dataset_chatml(tokenizer):
 
 
 def main() -> None:
+    # Unsloth parchea trl, transformers y peft al importarse: si van antes, se
+    # entrena sin sus optimizaciones (más lento y con riesgo de OOM). El
+    # `isort: split` evita que ordenar los imports alfabéticamente lo cambie.
     from unsloth import FastLanguageModel
+    # isort: split
     from trl import SFTConfig, SFTTrainer
 
     model, tokenizer = FastLanguageModel.from_pretrained(

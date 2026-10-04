@@ -49,7 +49,7 @@ def _schema_preview(path: Path, n_rows: int = 5) -> str:
                 rows.append(row)
                 if i >= n_rows:
                     break
-    except Exception as e:  # pragma: no cover
+    except Exception as e:  # pragma: no cover  # noqa: BLE001  # la vista previa es opcional: un CSV ilegible no aborta el análisis
         return f"(No se pudo leer la vista previa: {e})"
 
     if not rows:

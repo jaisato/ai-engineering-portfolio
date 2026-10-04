@@ -19,8 +19,7 @@ def _clean(text: str) -> str:
     text = text.strip()
     if text.startswith("```"):
         text = text.split("```", 2)[1]
-        if text.startswith("json"):
-            text = text[4:]
+        text = text.removeprefix("json")
     return text.strip().strip("`").strip()
 
 

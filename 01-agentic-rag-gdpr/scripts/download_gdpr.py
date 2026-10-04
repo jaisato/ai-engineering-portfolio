@@ -36,7 +36,7 @@ OPCIÓN C — Hugging Face:
 def try_huggingface() -> bool:
     try:
         from datasets import load_dataset  # noqa: F401
-    except Exception:
+    except Exception:  # noqa: BLE001  # sonda de dependencia opcional: un datasets ausente o roto no aborta el script
         return False
     # Plantilla: ajusta al dataset concreto que elijas. Se deja desactivado por
     # defecto para no asumir disponibilidad/licencia de un dataset específico.

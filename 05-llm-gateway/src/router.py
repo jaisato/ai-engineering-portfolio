@@ -50,7 +50,7 @@ def _route_slm(prompt: str, task_hint: str | None) -> tuple[str, str]:
         if "COMPLE" in verdict:
             return config.ROUTER_STRONG_MODEL, "SLM clasificó como COMPLEJA"
         return config.ROUTER_CHEAP_MODEL, "SLM clasificó como SIMPLE"
-    except Exception as e:  # si el SLM no está disponible, no rompemos: reglas.
+    except Exception as e:  # noqa: BLE001  # si el SLM no está disponible, no rompemos: reglas.
         model, reason = _route_rules(prompt, task_hint)
         return model, f"SLM no disponible ({e}); fallback a reglas: {reason}"
 

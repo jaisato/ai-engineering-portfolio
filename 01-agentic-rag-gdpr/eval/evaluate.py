@@ -39,19 +39,22 @@ def build_engine(mode: str):
 
 def run(mode: str) -> None:
     from datasets import Dataset
+
+    # RAGAS necesita un LLM-judge y embeddings. Aquí se usan los de Gemini vía
+    # langchain-google-genai. Asegura GEMINI_API_KEY/GOOGLE_API_KEY en el entorno.
+    from langchain_google_genai import (
+        ChatGoogleGenerativeAI,
+        GoogleGenerativeAIEmbeddings,
+    )
     from ragas import evaluate
+    from ragas.embeddings import LangchainEmbeddingsWrapper
+    from ragas.llms import LangchainLLMWrapper
     from ragas.metrics import (
         answer_relevancy,
         context_precision,
         context_recall,
         faithfulness,
     )
-
-    # RAGAS necesita un LLM-judge y embeddings. Aquí se usan los de Gemini vía
-    # langchain-google-genai. Asegura GEMINI_API_KEY/GOOGLE_API_KEY en el entorno.
-    from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
-    from ragas.embeddings import LangchainEmbeddingsWrapper
-    from ragas.llms import LangchainLLMWrapper
 
     from src import config
 

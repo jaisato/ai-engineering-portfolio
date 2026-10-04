@@ -1,6 +1,8 @@
 import pytest
+
 from src import config
 from src.chunking import _split_long, split_by_articles
+
 
 def test_preamble_is_preserved(monkeypatch):
     monkeypatch.setattr(config, "CHUNK_SIZE", 1000)

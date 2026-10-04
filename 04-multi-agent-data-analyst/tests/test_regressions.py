@@ -1,8 +1,11 @@
 from pathlib import Path
 from unittest.mock import Mock
+
 import pytest
+
 from src import config
 from src.sandbox import run_code
+
 
 @pytest.fixture
 def fake_docker(tmp_path, monkeypatch):
@@ -53,7 +56,7 @@ def test_symlinks_are_not_exposed_as_figures(tmp_path, fake_docker):
     assert run_code("pass", data).figures == []
 
 def test_sandbox_limits_and_host_path_translation(tmp_path, fake_docker, monkeypatch):
-    client, container = fake_docker
+    client, _container = fake_docker
     monkeypatch.setattr(config, "SANDBOX_HOST_WORKDIR", "/srv/project/runs")
     data = tmp_path / "data.csv"
     data.write_text("x")
