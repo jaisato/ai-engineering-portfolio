@@ -8,7 +8,7 @@ Pipeline de cada petición:
   5. (opcional) Traza en Langfuse.
 
 La lógica vive en `process_request`, una función pura reutilizable tanto por la API
-FastAPI como por la evaluación de regresión en CI (eval/ci_eval.py).
+FastAPI como por la evaluación de regresión (eval/ci_eval.py).
 """
 from __future__ import annotations
 

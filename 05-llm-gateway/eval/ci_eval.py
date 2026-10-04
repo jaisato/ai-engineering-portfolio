@@ -1,12 +1,13 @@
-"""Evaluación de regresión para CI (LLM-as-judge).
+"""Evaluación de regresión (LLM-as-judge).
 
 Por qué importa: en LLMs no hay 'tests verdes' clásicos. La forma profesional de
 evitar que un cambio (de prompt, de modelo, de routing) degrade la calidad es una
 PUERTA DE CALIDAD: pasamos un conjunto dorado de prompts por el gateway, un modelo
 juez puntúa cada respuesta contra su rúbrica, y si la media cae por debajo de un
-umbral, el build FALLA. Esto se ejecuta en GitHub Actions en cada push/PR.
+umbral, el proceso FALLA (código de salida 1). No se ejecuta en CI: hace llamadas
+reales a Gemini y la nota del juez no es determinista, así que se lanza a mano.
 
-Uso local:
+Uso:
     GEMINI_API_KEY=... python -m eval.ci_eval
 """
 from __future__ import annotations

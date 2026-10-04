@@ -10,7 +10,7 @@ Cada proyecto es un repositorio autocontenido (código real, Docker, despliegue,
 | 2 | SLM especializado por destilación + QLoRA | Datos sintéticos, PEFT/QLoRA (Unsloth), cuantización GGUF, evaluación teacher→student | `02-slm-distillation-qlora/` |
 | 3 | Inteligencia documental multimodal | VLMs (Gemini + local), extracción estructurada, chart-to-table | `03-multimodal-doc-intelligence/` |
 | 4 | Analista de datos multi-agente | LangGraph, ejecución de código en sandbox, observabilidad, recuperación de fallos | `04-multi-agent-data-analyst/` |
-| 5 | Gateway LLM multi-proveedor | Routing, caché semántica, fallback, observabilidad, evaluación de regresión en CI | `05-llm-gateway/` |
+| 5 | Gateway LLM multi-proveedor | Routing, caché semántica, fallback, observabilidad, evaluación de regresión con LLM juez | `05-llm-gateway/` |
 
 ## Sinergias entre proyectos
 
@@ -53,6 +53,10 @@ Instala una vez en tu WSL2 (Ubuntu):
 - (Opcional) [Ollama](https://ollama.com) para inferencia local.
 
 Cada proyecto trae su propio `requirements.txt` / `pyproject` y su `README.md` con instrucciones específicas.
+
+## CI
+
+Hay un único workflow, `.github/workflows/ci.yml`, en la raíz del repo: GitHub solo lee los workflows de ahí. En cada push y PR ejecuta, para cada proyecto por separado (una matriz con `working-directory`), `ruff check .`, `pytest` y `python -m compileall` con Python 3.11, usando el workflow reutilizable `python-ci` de `jaisato/.github`. No usa GPU ni claves de API: lo que llama a modelos reales, como la puerta de calidad con LLM juez del Proyecto 5, se ejecuta a mano siguiendo el README de cada proyecto.
 
 ## Orden de construcción sugerido
 
