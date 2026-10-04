@@ -28,14 +28,22 @@ jobs:
       working-directory: ${{ matrix.project }}
       cache-dependency-path: ${{ matrix.project }}/requirements*.txt
       # Sin pyproject.toml: se instala cada requirements*.txt del subproyecto,
-      # como hasta ahora. ruff va fijado porque el lint pasa a ser bloqueante:
-      # una versión nueva con reglas nuevas no debe romper el CI por sorpresa.
-      install-command: >-
-        for f in requirements*.txt; do pip install -r "$f"; done
-        && pip install ruff==0.16.10
+      # como hasta ahora, y el primer `pip install` que falle corta el job
+      # (`|| exit 1`). La forma `for ...; done && pip install ...` no lo hacía:
+      # bash ignora `set -e` dentro de un bucle que es el lado izquierdo de un
+      # `&&`, así que el fallo de cualquier fichero salvo el último pasaba
+      # desapercibido. ruff va fijado porque el lint pasa a ser bloqueante: una
+      # versión nueva con reglas nuevas no debe romper el CI por sorpresa.
+      install-command: |
+        for f in requirements*.txt; do
+          pip install -r "$f" || exit 1
+        done
+        pip install ruff==0.16.10
+      # Lint bloqueante con las reglas por defecto de ruff, sin configuración ni
+      # ignores: las excepciones puntuales van como `# noqa` con su motivo.
       ruff-paths: .
       # El CI anterior solo ejecutaba `ruff check` (informativo); el formato no
-      # se comprobaba y el repo no lo pasa. Las reglas del baseline, en ruff.toml.
+      # se comprobaba y el repo no lo pasa.
       ruff-format: false
       # `python -m pytest` añadía el directorio del proyecto a sys.path (los tests
       # importan `src`); el reutilizable ejecuta `pytest`, así que se añade con la
