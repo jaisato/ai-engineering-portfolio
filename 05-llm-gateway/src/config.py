@@ -29,6 +29,10 @@ CACHE_ENABLED = os.getenv("CACHE_ENABLED", "true").lower() == "true"
 CACHE_THRESHOLD = float(os.getenv("CACHE_THRESHOLD", "0.92"))   # similitud coseno mínima
 CACHE_EMBED_MODEL = os.getenv("CACHE_EMBED_MODEL", "BAAI/bge-small-en-v1.5")
 CACHE_PATH = Path(os.getenv("CACHE_PATH", str(DATA_DIR / "cache")))
+# Tope de entradas: cada prompt distinto añade una fila y cada `put` reescribe los
+# dos ficheros enteros, así que sin tope la caché crece sin límite (memoria, disco
+# y coste por petición). Al llenarse se descartan las más antiguas.
+CACHE_MAX_ENTRIES = max(1, int(os.getenv("CACHE_MAX_ENTRIES", "5000")))
 
 # --- Resiliencia (fallback + circuit breaker) ---
 MAX_RETRIES = int(os.getenv("MAX_RETRIES", "2"))
