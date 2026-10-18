@@ -107,6 +107,8 @@ python -m src.ask
 uvicorn src.api:app --reload --port 8000
 curl -s localhost:8000/ask -H "Content-Type: application/json" \
   -d '{"question":"¿Plazo para notificar una brecha de seguridad?"}' | jq
+# con RAG_API_KEY definido (obligatorio fuera de local), añade:
+#   -H "Authorization: Bearer $RAG_API_KEY"
 
 # o demo visual
 python app.py   # http://localhost:7860

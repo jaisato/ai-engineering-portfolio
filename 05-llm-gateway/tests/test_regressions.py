@@ -51,6 +51,28 @@ def test_concurrent_cache_updates_preserve_rows(cache):
     assert {entry["prompt"] for entry in restored._entries} == {str(i) for i in range(20)}
 
 
+def test_cache_is_capped_and_evicts_oldest(cache, monkeypatch):
+    monkeypatch.setattr(config, "CACHE_MAX_ENTRIES", 3)
+    capped = SemanticCache()
+    assert len(capped._entries) == 0
+    for i in range(5):
+        capped.put(str(i), str(i), "model")
+    assert [entry["prompt"] for entry in capped._entries] == ["2", "3", "4"]
+    assert capped._embeddings.shape == (3, 2)
+    restored = SemanticCache()
+    assert [entry["prompt"] for entry in restored._entries] == ["2", "3", "4"]
+    assert restored._embeddings.shape == (3, 2)
+
+
+def test_cache_written_with_a_larger_cap_is_trimmed_on_load(cache, monkeypatch):
+    for i in range(4):
+        cache.put(str(i), str(i), "model")
+    monkeypatch.setattr(config, "CACHE_MAX_ENTRIES", 2)
+    restored = SemanticCache()
+    assert [entry["prompt"] for entry in restored._entries] == ["2", "3"]
+    assert restored._embeddings.shape == (2, 2)
+
+
 @pytest.mark.parametrize("vectors", [np.ones((2, 2)), np.array([1, 2]), np.array([[np.nan, 0]])])
 def test_corrupt_cache_is_discarded(cache, vectors):
     cache._jsonl.write_text(json.dumps({"prompt": "x", "response": "y", "model": "z"}) + "\n")

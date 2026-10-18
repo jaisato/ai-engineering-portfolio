@@ -15,6 +15,7 @@ class SemanticCache:
     def __init__(self) -> None:
         self.enabled = config.CACHE_ENABLED
         self.threshold = config.CACHE_THRESHOLD
+        self.max_entries = config.CACHE_MAX_ENTRIES
         self._model = None
         self._embeddings: np.ndarray | None = None
         self._entries: list[dict] = []
@@ -52,7 +53,9 @@ class SemanticCache:
                     isinstance(entry.get(key), str) for key in ("prompt", "response", "model")
                 ) or not isinstance(entry.get("context", ""), str):
                     raise ValueError("Invalid cache entry")
-            self._entries, self._embeddings = entries, embeddings
+            # Una caché escrita con un tope mayor se recorta al cargarla.
+            self._entries = entries[-self.max_entries:]
+            self._embeddings = embeddings[-self.max_entries:]
         except (OSError, ValueError, TypeError):
             self._entries, self._embeddings = [], None
 
@@ -105,4 +108,8 @@ class SemanticCache:
                 self._entries, self._embeddings = [], None
             self._embeddings = vector if self._embeddings is None else np.vstack([self._embeddings, vector])
             self._entries.append({"prompt": prompt, "response": response, "model": model, "context": context})
+            if len(self._entries) > self.max_entries:
+                # FIFO: fuera las más antiguas, en las dos estructuras a la vez.
+                self._entries = self._entries[-self.max_entries:]
+                self._embeddings = self._embeddings[-self.max_entries:]
             self._persist()

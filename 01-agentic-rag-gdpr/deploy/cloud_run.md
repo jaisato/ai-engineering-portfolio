@@ -58,8 +58,12 @@ gcloud run deploy gdpr-rag \
   --min-instances 0 --max-instances 2 \
   --memory 2Gi --cpu 2 \
   --set-env-vars QDRANT_URL=https://TU-CLUSTER.qdrant.io,USE_AGENT=true \
-  --set-secrets GEMINI_API_KEY=gemini-key:latest,GOOGLE_API_KEY=google-key:latest
+  --set-secrets GEMINI_API_KEY=gemini-key:latest,GOOGLE_API_KEY=google-key:latest,RAG_API_KEY=rag-api-key:latest
 ```
+
+`--allow-unauthenticated` deja el servicio accesible desde Internet: `RAG_API_KEY`
+es lo que impide que cualquiera gaste tu cuota de Gemini con `/ask`. Los clientes
+envían `Authorization: Bearer <clave>`.
 
 Crea los secretos antes con Secret Manager:
 ```bash

@@ -1,12 +1,19 @@
 """API REST con FastAPI. Expone el RAG (simple o agéntico) como servicio."""
 from __future__ import annotations
 
+import logging
 import os
+import secrets
 
-from fastapi import FastAPI
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+
+from src import config
 
 app = FastAPI(title="GDPR Agentic RAG", version="1.0.0")
+_log = logging.getLogger("gdpr_rag")
+if not config.RAG_API_KEY:
+    _log.warning("RAG_API_KEY no definido: /ask queda abierto (solo para uso local).")
 
 _engine = None
 
@@ -25,8 +32,19 @@ def get_engine():
     return _engine
 
 
+def require_api_key(authorization: str | None = Header(default=None)) -> None:
+    expected = config.RAG_API_KEY
+    if not expected:
+        return
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not secrets.compare_digest(token.encode(), expected.encode()):
+        raise HTTPException(401, "API key inválida o ausente", headers={"WWW-Authenticate": "Bearer"})
+
+
 class Query(BaseModel):
-    question: str
+    # Sin tope, una sola petición mandaba al LLM (y al reranker) un texto de
+    # cualquier tamaño, varias veces en el modo agéntico.
+    question: str = Field(min_length=1, max_length=config.MAX_QUESTION_CHARS)
 
 
 class Source(BaseModel):
@@ -45,7 +63,7 @@ def health() -> dict:
     return {"status": "ok"}
 
 
-@app.post("/ask", response_model=Answer)
+@app.post("/ask", response_model=Answer, dependencies=[Depends(require_api_key)])
 def ask(query: Query) -> Answer:
     res = get_engine().answer(query.question)
     sources = [

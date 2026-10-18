@@ -39,3 +39,11 @@ LLM_PROVIDER = os.getenv("LLM_PROVIDER", "gemini")  # gemini | ollama
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3:4b")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+
+# --- Seguridad de la API ---
+# Si se define, /ask exige "Authorization: Bearer <RAG_API_KEY>" (como el
+# GATEWAY_API_KEY del Proyecto 5). Obligatorio en cualquier despliegue público
+# (el Cloud Run de deploy/ es --allow-unauthenticated): cada pregunta del modo
+# agéntico dispara varias llamadas al LLM con tu cuota.
+RAG_API_KEY = os.getenv("RAG_API_KEY", "")
+MAX_QUESTION_CHARS = int(os.getenv("MAX_QUESTION_CHARS", "2000"))
