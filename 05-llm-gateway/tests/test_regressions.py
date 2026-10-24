@@ -131,3 +131,18 @@ def test_force_model_must_be_allowlisted(monkeypatch):
     process.assert_not_called()
     allowed = client.post("/v1/chat", json={"prompt": "hola", "force_model": config.ROUTER_CHEAP_MODEL})
     assert allowed.status_code == 200
+
+
+def test_open_circuit_does_not_hammer_same_provider_fallback(monkeypatch):
+    from src import fallback
+
+    monkeypatch.setattr(config, "MAX_RETRIES", 0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", "gemini-2.5-flash")
+    breaker = fallback.CircuitBreaker(threshold=1, cooldown=30)
+    breaker.record_failure("gemini")
+    monkeypatch.setattr(fallback, "_breaker", breaker)
+    provider = Mock(side_effect=AssertionError("should not call open circuit provider"))
+    monkeypatch.setattr(fallback, "complete", provider)
+    with pytest.raises(RuntimeError, match="Circuito abierto"):
+        fallback.resilient_complete("gemini-2.5-pro", "hello")
+    provider.assert_not_called()

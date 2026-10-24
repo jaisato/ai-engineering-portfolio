@@ -67,15 +67,20 @@ def resilient_complete(model: str, prompt: str) -> tuple[ProviderResponse, str]:
     """Devuelve (respuesta, nota). Aplica circuito y, si hace falta, modelo de respaldo."""
     note = ""
     primary_key = _provider_key(model)
+    fallback_key = _provider_key(config.FALLBACK_MODEL)
 
     if _breaker.is_open(primary_key):
+        if _breaker.is_open(fallback_key):
+            raise RuntimeError(
+                f"Circuito abierto para '{primary_key}' y respaldo '{fallback_key}'"
+            )
         note = f"circuito abierto para '{primary_key}'; uso respaldo"
         model = config.FALLBACK_MODEL
 
     try:
         return _call_with_retries(model, prompt), note
     except Exception as e:
-        if model != config.FALLBACK_MODEL:
+        if model != config.FALLBACK_MODEL and not _breaker.is_open(fallback_key):
             note = f"primario falló ({e}); uso respaldo '{config.FALLBACK_MODEL}'"
             return _call_with_retries(config.FALLBACK_MODEL, prompt), note
         raise
