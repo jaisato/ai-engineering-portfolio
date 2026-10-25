@@ -25,10 +25,14 @@ def analyze(file_obj, question):
     if not question or not question.strip():
         return "Escribe una pregunta.", []
 
-    tmp = Path(tempfile.mkdtemp()) / Path(file_obj.name).name
-    shutil.copy(file_obj.name, tmp)
-
-    values = _graph.invoke({"question": question.strip(), "data_path": str(tmp)})
+    tmp_dir = Path(tempfile.mkdtemp())
+    try:
+        tmp = tmp_dir / Path(file_obj.name).name
+        shutil.copy(file_obj.name, tmp)
+        values = _graph.invoke({"question": question.strip(), "data_path": str(tmp)})
+    finally:
+        # La copia solo hace falta durante el análisis (las figuras viven en runs/).
+        shutil.rmtree(tmp_dir, ignore_errors=True)
     report = values.get("report", "(sin informe)")
     iters = values.get("iterations", 0)
     report = f"{report}\n\n---\n*Iteraciones del agente: {iters}*"

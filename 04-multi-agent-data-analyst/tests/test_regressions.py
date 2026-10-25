@@ -22,13 +22,21 @@ def test_filename_cannot_overwrite_wrapper_or_break_python(tmp_path, fake_docker
     client, container = fake_docker
     data = tmp_path / name
     data.write_text("original dataset")
+    seen = {}
+
+    def wait(**kwargs):
+        # Los ficheros montados solo existen mientras corre el contenedor.
+        volumes = client.containers.run.call_args.kwargs["volumes"]
+        script = next(Path(p) for p, spec in volumes.items() if spec["bind"] == "/work/script.py")
+        dataset = next(Path(p) for p, spec in volumes.items() if spec["bind"].startswith("/data/"))
+        seen["dataset"] = dataset.read_text()
+        compile(script.read_text(), str(script), "exec")
+        return {"StatusCode": 0}
+
+    container.wait.side_effect = wait
     result = run_code("pass", data)
     assert result.ok
-    volumes = client.containers.run.call_args.kwargs["volumes"]
-    script = next(Path(p) for p, spec in volumes.items() if spec["bind"] == "/work/script.py")
-    dataset = next(Path(p) for p, spec in volumes.items() if spec["bind"].startswith("/data/"))
-    assert dataset.read_text() == "original dataset"
-    compile(script.read_text(), str(script), "exec")
+    assert seen["dataset"] == "original dataset"
     container.remove.assert_called_once_with(force=True)
     client.close.assert_called_once()
 
@@ -66,3 +74,35 @@ def test_sandbox_limits_and_host_path_translation(tmp_path, fake_docker, monkeyp
     assert kwargs["network_disabled"] is True
     for host_path in kwargs["volumes"]:
         assert host_path.startswith("/srv/project/runs/")
+
+
+@pytest.mark.parametrize("name", ["a:b.csv", "x.csv:rw", "datos raros.CSV"])
+def test_bind_mounts_use_a_fixed_dataset_name(tmp_path, fake_docker, name):
+    client, _container = fake_docker
+    data = tmp_path / name
+    data.write_text("x")
+    assert run_code("pass", data).ok
+    volumes = client.containers.run.call_args.kwargs["volumes"]
+    for host, spec in volumes.items():
+        assert ":" not in host and ":" not in spec["bind"]
+    binds = {spec["bind"] for spec in volumes.values()}
+    assert any(b in {"/data/dataset.csv", "/data/dataset.CSV", "/data/dataset"} for b in binds)
+
+
+def test_run_inputs_are_removed_but_figures_kept(tmp_path, fake_docker):
+    client, container = fake_docker
+
+    def wait(**kwargs):
+        volumes = client.containers.run.call_args.kwargs["volumes"]
+        out = next(Path(p) for p, spec in volumes.items() if spec["bind"] == "/out")
+        (out / "fig_0.png").write_bytes(b"png")
+        return {"StatusCode": 0}
+
+    container.wait.side_effect = wait
+    data = tmp_path / "data.csv"
+    data.write_text("x" * 1000)
+    result = run_code("pass", data)
+    assert result.ok and len(result.figures) == 1
+    run_dir = Path(result.figures[0]).parent.parent
+    assert sorted(p.name for p in run_dir.iterdir()) == ["out"]
+    assert data.exists(), "el dataset original no se toca"
