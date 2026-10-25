@@ -24,6 +24,12 @@ def load_documents(folder=config.DATA_RAW) -> list[dict]:
 
 
 def build_index() -> None:
+    docs = load_documents()
+    if not docs:
+        raise SystemExit(
+            "No hay documentos en data/raw/. Ejecuta antes: python -m scripts.download_gdpr"
+        )
+
     embedder = get_embedder()
     client = QdrantClient(url=config.QDRANT_URL)
 
@@ -33,12 +39,6 @@ def build_index() -> None:
         collection_name=config.COLLECTION_NAME,
         vectors_config=VectorParams(size=config.EMBED_DIM, distance=Distance.COSINE),
     )
-
-    docs = load_documents()
-    if not docs:
-        raise SystemExit(
-            "No hay documentos en data/raw/. Ejecuta antes: python -m scripts.download_gdpr"
-        )
 
     points: list[PointStruct] = []
     chunk_records: list[dict] = []

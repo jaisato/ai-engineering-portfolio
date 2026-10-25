@@ -15,3 +15,20 @@ def test_preamble_is_preserved(monkeypatch):
 def test_invalid_chunk_bounds(size, overlap):
     with pytest.raises(ValueError):
         _split_long("sample", size, overlap)
+
+
+def test_build_index_aborts_before_touching_qdrant_when_raw_dir_is_empty(monkeypatch):
+    from src import ingest
+
+    called = False
+
+    def fake_qdrant(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("QdrantClient should not be called when there are no documents")
+
+    monkeypatch.setattr(ingest, "load_documents", list)
+    monkeypatch.setattr(ingest, "QdrantClient", fake_qdrant)
+    with pytest.raises(SystemExit):
+        ingest.build_index()
+    assert called is False
