@@ -81,6 +81,8 @@ def resilient_complete(model: str, prompt: str) -> tuple[ProviderResponse, str]:
         return _call_with_retries(model, prompt), note
     except Exception as e:
         if model != config.FALLBACK_MODEL and not _breaker.is_open(fallback_key):
-            note = f"primario falló ({e}); uso respaldo '{config.FALLBACK_MODEL}'"
+            # Solo el tipo: el mensaje del proveedor (URL, cuerpo de la respuesta,
+            # a veces el prompt) viajaba al cliente en el campo `reason`.
+            note = f"primario falló ({type(e).__name__}); uso respaldo '{config.FALLBACK_MODEL}'"
             return _call_with_retries(config.FALLBACK_MODEL, prompt), note
         raise

@@ -146,3 +146,31 @@ def test_open_circuit_does_not_hammer_same_provider_fallback(monkeypatch):
     with pytest.raises(RuntimeError, match="Circuito abierto"):
         fallback.resilient_complete("gemini-2.5-pro", "hello")
     provider.assert_not_called()
+
+
+def test_provider_outage_is_503_without_details(monkeypatch):
+    client, process = _api_client(monkeypatch)
+    process.side_effect = RuntimeError("https://provider.internal/v1?key=SECRET")
+    r = client.post("/v1/chat", json={"prompt": "hola"})
+    assert r.status_code == 503
+    assert "SECRET" not in r.text
+
+
+def test_fallback_note_does_not_echo_provider_message(monkeypatch):
+    from src import fallback
+
+    monkeypatch.setattr(config, "MAX_RETRIES", 0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", "ollama/qwen3")
+    monkeypatch.setattr(fallback, "_breaker", fallback.CircuitBreaker(threshold=5, cooldown=30))
+    ok = ProviderResponse(text="ok", model="ollama/qwen3", provider="ollama",
+                          input_tokens=1, output_tokens=1)
+
+    def complete(model, prompt):
+        if model == "gemini-2.5-pro":
+            raise RuntimeError("upstream said: key=SECRET prompt=hello")
+        return ok
+
+    monkeypatch.setattr(fallback, "complete", complete)
+    resp, note = fallback.resilient_complete("gemini-2.5-pro", "hello")
+    assert resp is ok
+    assert "SECRET" not in note and "RuntimeError" in note
