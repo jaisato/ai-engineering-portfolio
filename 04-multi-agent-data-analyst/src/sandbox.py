@@ -12,6 +12,7 @@ Esto es lo que distingue a un agente de juguete de uno desplegable.
 """
 from __future__ import annotations
 
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -39,10 +40,14 @@ def run_code(code: str, data_path: Path) -> ExecutionResult:
     host_dir = config.WORKDIR / run_id
     host_dir.mkdir(parents=True, exist_ok=True)
 
-    # Copiamos el dataset a la carpeta del run (se monta read-only).
+    # Copiamos el dataset a la carpeta del run (se monta read-only) con un nombre
+    # fijo: el nombre original lo elige quien sube el fichero y acababa en la
+    # especificación del bind mount ("host:destino:modo"), donde un ":" la rompe.
+    suffix = data_path.suffix if re.fullmatch(r"\.[A-Za-z0-9]{1,10}", data_path.suffix) else ""
+    sandbox_name = f"dataset{suffix}"
     input_dir = host_dir / "input"
     input_dir.mkdir()
-    data_dst = input_dir / data_path.name
+    data_dst = input_dir / sandbox_name
     shutil.copy(data_path, data_dst)
 
     # Envolvemos el código del agente: matplotlib sin display, guarda figuras en /out.
@@ -50,7 +55,7 @@ def run_code(code: str, data_path: Path) -> ExecutionResult:
         "import matplotlib\nmatplotlib.use('Agg')\n"
         "import os, glob\n"
         "import matplotlib.pyplot as plt\n"
-        "DATA=" + repr("/data/" + data_path.name) + "\n"
+        "DATA=" + repr("/data/" + sandbox_name) + "\n"
         "OUT='/out'\n"
         "try:\n"
         + "\n".join("    " + line for line in code.splitlines())
@@ -83,7 +88,7 @@ def run_code(code: str, data_path: Path) -> ExecutionResult:
             command=["python", "/work/script.py"],
             volumes={
                 daemon_path(host_dir / "script.py"): {"bind": "/work/script.py", "mode": "ro"},
-                daemon_path(data_dst): {"bind": f"/data/{data_path.name}", "mode": "ro"},
+                daemon_path(data_dst): {"bind": f"/data/{sandbox_name}", "mode": "ro"},
                 daemon_path(out_dir): {"bind": "/out", "mode": "rw"},
             },
             working_dir="/work",
@@ -107,14 +112,21 @@ def run_code(code: str, data_path: Path) -> ExecutionResult:
     except Exception as e:  # noqa: BLE001  # cualquier fallo de Docker (p. ej. imagen no construida) es una ejecución fallida
         return ExecutionResult(False, "", f"Fallo al ejecutar el sandbox: {e}", [])
     finally:
-        if container is not None:
-            try:
-                container.remove(force=True)
-            finally:
-                if client is not None:
-                    client.close()
-        elif client is not None:
-            client.close()
+        try:
+            if container is not None:
+                try:
+                    container.remove(force=True)
+                finally:
+                    if client is not None:
+                        client.close()
+            elif client is not None:
+                client.close()
+        finally:
+            # Cada intento copiaba el dataset entero en runs/<id>/input y nunca se
+            # borraba: el disco crecía con cada análisis. Solo se conserva out/
+            # (las figuras que la UI muestra después).
+            shutil.rmtree(input_dir, ignore_errors=True)
+            (host_dir / "script.py").unlink(missing_ok=True)
 
     figures = [str(p) for p in sorted(out_dir.glob("*.png")) if p.is_file() and not p.is_symlink()]
     return ExecutionResult(exit_code == 0, logs, errs, figures)

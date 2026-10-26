@@ -184,7 +184,13 @@ def chat(req: ChatRequest) -> dict:
     # más caro o uno arbitrario del proveedor (LiteLLM/Ollama).
     if req.force_model is not None and req.force_model not in allowed_models():
         raise HTTPException(400, "force_model no permitido")
-    result = process_request(req.prompt, req.task_hint, req.force_model, req.use_cache)
+    try:
+        result = process_request(req.prompt, req.task_hint, req.force_model, req.use_cache)
+    except Exception as exc:  # primario y respaldo agotados: fallo de dependencia
+        # Sin esto, un proveedor caído era un 500 con la traza del SDK en el log
+        # del servidor; para el cliente es un 503 sin detalles internos.
+        _log.warning("Sin proveedor LLM disponible: %s", type(exc).__name__)
+        raise HTTPException(503, "Ningún proveedor LLM disponible; reintenta más tarde") from exc
     return asdict(result)
 
 
