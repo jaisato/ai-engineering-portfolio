@@ -2,8 +2,11 @@
 
 En producción los proveedores fallan: 429, 503, timeouts. Un gateway serio:
   - Reintenta con backoff exponencial los errores transitorios.
-  - Abre un "circuito" por proveedor tras N fallos seguidos, para dejar de
-    martillear un servicio caído durante un tiempo de enfriamiento.
+  - Abre un "circuito" por modelo tras N fallos seguidos, para dejar de
+    martillear un modelo caído o sin cuota durante un tiempo de enfriamiento.
+    Por modelo y no por proveedor: el respaldo suele ser otro modelo del mismo
+    proveedor (gemini-2.5-pro -> gemini-2.5-flash) y los reintentos del primario
+    no deben dejarlo inalcanzable.
   - Cae a un MODELO DE RESPALDO (p. ej. de Gemini a Ollama local) si el primario
     no está disponible, de modo que el usuario siga recibiendo respuesta.
 """
@@ -44,8 +47,12 @@ class CircuitBreaker:
 _breaker = CircuitBreaker(config.CIRCUIT_FAIL_THRESHOLD, config.CIRCUIT_COOLDOWN)
 
 
-def _provider_key(model: str) -> str:
-    return provider_name(model)
+def _breaker_key(model: str) -> str:
+    """Clave del circuito: proveedor y modelo. Con la clave por proveedor, los propios
+    reintentos del primario (MAX_RETRIES=2 -> 3 intentos, umbral 3) abrían el circuito
+    de 'gemini' y el respaldo gemini-2.5-flash quedaba inalcanzable justo en el caso
+    típico (cuota 429 por modelo)."""
+    return f"{provider_name(model)}:{model}"
 
 
 def _call_with_retries(model: str, prompt: str) -> ProviderResponse:
@@ -53,11 +60,11 @@ def _call_with_retries(model: str, prompt: str) -> ProviderResponse:
     for attempt in range(config.MAX_RETRIES + 1):
         try:
             resp = complete(model, prompt)
-            _breaker.record_success(_provider_key(model))
+            _breaker.record_success(_breaker_key(model))
             return resp
         except Exception as e:                   # noqa: BLE001
             last_exc = e
-            _breaker.record_failure(_provider_key(model))
+            _breaker.record_failure(_breaker_key(model))
             if attempt < config.MAX_RETRIES:
                 time.sleep(config.RETRY_BACKOFF * (2 ** attempt))
     raise last_exc  # type: ignore[misc]
@@ -66,8 +73,8 @@ def _call_with_retries(model: str, prompt: str) -> ProviderResponse:
 def resilient_complete(model: str, prompt: str) -> tuple[ProviderResponse, str]:
     """Devuelve (respuesta, nota). Aplica circuito y, si hace falta, modelo de respaldo."""
     note = ""
-    primary_key = _provider_key(model)
-    fallback_key = _provider_key(config.FALLBACK_MODEL)
+    primary_key = _breaker_key(model)
+    fallback_key = _breaker_key(config.FALLBACK_MODEL)
 
     if _breaker.is_open(primary_key):
         if _breaker.is_open(fallback_key):

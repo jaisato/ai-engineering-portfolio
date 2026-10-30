@@ -133,19 +133,47 @@ def test_force_model_must_be_allowlisted(monkeypatch):
     assert allowed.status_code == 200
 
 
-def test_open_circuit_does_not_hammer_same_provider_fallback(monkeypatch):
+def test_open_circuits_of_both_models_do_not_call_the_provider(monkeypatch):
     from src import fallback
 
     monkeypatch.setattr(config, "MAX_RETRIES", 0)
     monkeypatch.setattr(config, "FALLBACK_MODEL", "gemini-2.5-flash")
     breaker = fallback.CircuitBreaker(threshold=1, cooldown=30)
-    breaker.record_failure("gemini")
+    breaker.record_failure(fallback._breaker_key("gemini-2.5-pro"))
+    breaker.record_failure(fallback._breaker_key("gemini-2.5-flash"))
     monkeypatch.setattr(fallback, "_breaker", breaker)
     provider = Mock(side_effect=AssertionError("should not call open circuit provider"))
     monkeypatch.setattr(fallback, "complete", provider)
     with pytest.raises(RuntimeError, match="Circuito abierto"):
         fallback.resilient_complete("gemini-2.5-pro", "hello")
     provider.assert_not_called()
+
+
+def test_primary_retries_do_not_open_the_circuit_of_a_same_provider_fallback(monkeypatch):
+    from src import fallback
+
+    # Valores por defecto: tres intentos del primario (MAX_RETRIES=2) con umbral 3.
+    monkeypatch.setattr(config, "MAX_RETRIES", 2)
+    monkeypatch.setattr(config, "RETRY_BACKOFF", 0.0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", "gemini-2.5-flash")
+    monkeypatch.setattr(fallback, "_breaker", fallback.CircuitBreaker(threshold=3, cooldown=30))
+    ok = ProviderResponse("flash answer", "gemini-2.5-flash", "gemini", 1, 1)
+
+    def complete(model, prompt):
+        if model == "gemini-2.5-pro":
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+        return ok
+
+    provider = Mock(side_effect=complete)
+    monkeypatch.setattr(fallback, "complete", provider)
+    actual, note = fallback.resilient_complete("gemini-2.5-pro", "hello")
+    assert actual is ok and "respaldo" in note
+    called = [c.args[0] for c in provider.call_args_list]
+    assert called == ["gemini-2.5-pro"] * 3 + ["gemini-2.5-flash"]
+    # Con el circuito del primario ya abierto, la siguiente petición va directa al respaldo
+    actual, note = fallback.resilient_complete("gemini-2.5-pro", "hello")
+    assert actual is ok and "circuito abierto" in note
+    assert provider.call_count == 5 and provider.call_args_list[-1].args[0] == "gemini-2.5-flash"
 
 
 def test_provider_outage_is_503_without_details(monkeypatch):

@@ -32,3 +32,40 @@ def test_build_index_aborts_before_touching_qdrant_when_raw_dir_is_empty(monkeyp
     with pytest.raises(SystemExit):
         ingest.build_index()
     assert called is False
+
+
+def test_build_index_keeps_previous_collection_when_embeddings_fail(monkeypatch):
+    from src import ingest
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            self.deleted = False
+
+        def collection_exists(self, name):
+            return True
+
+        def delete_collection(self, name):
+            self.deleted = True
+
+        def create_collection(self, **kwargs):
+            raise AssertionError("no se recrea la colección si no hay vectores")
+
+        def upsert(self, **kwargs):
+            raise AssertionError("no se escribe nada si no hay vectores")
+
+    class FailingEmbedder:
+        def embed_passages(self, texts):
+            raise RuntimeError("CUDA out of memory")
+
+    clients = []
+
+    def fake_qdrant(*args, **kwargs):
+        clients.append(FakeClient())
+        return clients[-1]
+
+    monkeypatch.setattr(ingest, "load_documents", lambda: [{"source": "a.txt", "text": "Artículo 1. texto"}])
+    monkeypatch.setattr(ingest, "get_embedder", lambda: FailingEmbedder())
+    monkeypatch.setattr(ingest, "QdrantClient", fake_qdrant)
+    with pytest.raises(RuntimeError, match="CUDA"):
+        ingest.build_index()
+    assert clients and clients[0].deleted is False

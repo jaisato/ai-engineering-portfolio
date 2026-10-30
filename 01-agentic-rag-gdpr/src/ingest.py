@@ -33,13 +33,6 @@ def build_index() -> None:
     embedder = get_embedder()
     client = QdrantClient(url=config.QDRANT_URL)
 
-    if client.collection_exists(config.COLLECTION_NAME):
-        client.delete_collection(config.COLLECTION_NAME)
-    client.create_collection(
-        collection_name=config.COLLECTION_NAME,
-        vectors_config=VectorParams(size=config.EMBED_DIM, distance=Distance.COSINE),
-    )
-
     points: list[PointStruct] = []
     chunk_records: list[dict] = []
 
@@ -58,6 +51,14 @@ def build_index() -> None:
             points.append(PointStruct(id=cid, vector=vec.tolist(), payload=payload))
             chunk_records.append({"id": cid, **payload})
 
+    # La colección anterior solo se sustituye cuando ya hay vectores con los que
+    # hacerlo: un fallo de embeddings (OOM, CUDA) a mitad dejaba el índice borrado.
+    if client.collection_exists(config.COLLECTION_NAME):
+        client.delete_collection(config.COLLECTION_NAME)
+    client.create_collection(
+        collection_name=config.COLLECTION_NAME,
+        vectors_config=VectorParams(size=config.EMBED_DIM, distance=Distance.COSINE),
+    )
     client.upsert(collection_name=config.COLLECTION_NAME, points=points)
 
     config.CHUNK_STORE.parent.mkdir(parents=True, exist_ok=True)
