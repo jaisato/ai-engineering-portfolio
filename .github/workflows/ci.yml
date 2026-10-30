@@ -45,7 +45,13 @@ jobs:
           pip install --index-url https://download.pytorch.org/whl/cpu torch || exit 1
         fi
         for f in requirements*.txt; do
-          pip install -r "$f" || exit 1
+          # unsloth y xformers son solo para la GPU de entrenamiento: exigen torch<2.15
+          # con CUDA y arrastran xformers, triton y torchvision (varios GB más, otra vez
+          # «No space left on device»); los módulos que los usan los importan de forma
+          # perezosa dentro de sus funciones y ningún test los necesita.
+          grep -viE '^(unsloth|xformers)' "$f" > "ci-$f" || true
+          pip install -r "ci-$f" || exit 1
+          rm -f "ci-$f"
         done
         pip install ruff==0.16.10
       # Lint bloqueante con las reglas por defecto de ruff, sin configuración ni
