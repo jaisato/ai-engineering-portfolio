@@ -35,9 +35,23 @@ jobs:
       # `&&`, así que el fallo de cualquier fichero salvo el último pasaba
       # desapercibido. ruff va fijado porque el lint pasa a ser bloqueante: una
       # versión nueva con reglas nuevas no debe romper el CI por sorpresa.
+      # torch solo hace falta en CPU para los tests, y la rueda por defecto de PyPI
+      # arrastra las librerías CUDA 13 (nvidia-*, triton): varios GB que el 30-10
+      # dejaron al runner sin disco («No space left on device») en los subproyectos
+      # que la necesitan (FlagEmbedding, transformers). Se instala antes desde el
+      # índice CPU y los requirements la dan por satisfecha.
       install-command: |
+        if grep -qiE 'torch|flagembedding|transformers' requirements*.txt; then
+          pip install --index-url https://download.pytorch.org/whl/cpu torch || exit 1
+        fi
         for f in requirements*.txt; do
-          pip install -r "$f" || exit 1
+          # unsloth y xformers son solo para la GPU de entrenamiento: exigen torch<2.15
+          # con CUDA y arrastran xformers, triton y torchvision (varios GB más, otra vez
+          # «No space left on device»); los módulos que los usan los importan de forma
+          # perezosa dentro de sus funciones y ningún test los necesita.
+          grep -viE '^(unsloth|xformers)' "$f" > "ci-$f" || true
+          pip install -r "ci-$f" || exit 1
+          rm -f "ci-$f"
         done
         pip install ruff==0.16.10
       # Lint bloqueante con las reglas por defecto de ruff, sin configuración ni
