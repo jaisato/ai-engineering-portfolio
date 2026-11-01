@@ -241,3 +241,31 @@ def test_langfuse_trace_uses_current_api_and_one_client(monkeypatch):
     kwargs = client.start_observation.call_args.kwargs
     assert kwargs["as_type"] == "generation" and kwargs["model"] == "gemini-2.5-flash"
     assert client.start_observation.return_value.end.call_count == 2
+
+
+def test_cache_embedding_model_is_loaded_once_under_concurrent_calls(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    built = []
+    lock = threading.Lock()
+
+    class SlowTextEmbedding:
+        def __init__(self, model_name=None):
+            time.sleep(0.05)
+            with lock:
+                built.append(self)
+
+        def embed(self, texts):
+            return [np.array([1.0, 0.0], dtype=np.float32) for _ in texts]
+
+    monkeypatch.setitem(sys.modules, "fastembed", SimpleNamespace(TextEmbedding=SlowTextEmbedding))
+    monkeypatch.setattr(config, "CACHE_PATH", tmp_path)
+    monkeypatch.setattr(config, "CACHE_ENABLED", True)
+    cache = SemanticCache()
+    # `_embed()` corre fuera del lock de la caché: la carga perezosa del modelo
+    # tiene que seguir siendo única aunque lleguen las primeras peticiones a la vez.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda i: cache.put(f"pregunta {i}", "respuesta", "modelo"), range(8)))
+    assert len(built) == 1
+    assert cache.get("pregunta 0") is not None

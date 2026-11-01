@@ -101,9 +101,11 @@ def run_code(code: str, data_path: Path) -> ExecutionResult:
             # Lo que el código imprime lo guarda el daemon y luego se lee entero en
             # memoria con container.logs(): un `while True: print(...)` hasta el
             # timeout eran cientos de MB en disco del host y en la RAM de la app.
-            # Con rotación a 1 fichero de 1 MB se conserva solo el final, que es lo
-            # único que summary() enseña.
-            log_config={"type": "json-file", "config": {"max-size": "1m", "max-file": "1"}},
+            # Tope de 2 ficheros de 1 MB: con max-file=1 Docker no rota, trunca el
+            # fichero al llegar al tamaño y podía quedar casi vacío justo al final;
+            # con 2, container.logs() lee también el rotado y conserva siempre el
+            # último MB largo, que es lo único que summary() enseña.
+            log_config={"type": "json-file", "config": {"max-size": "1m", "max-file": "2"}},
             cap_drop=["ALL"],
             security_opt=["no-new-privileges:true"],
             network_disabled=True,                 # SIN red

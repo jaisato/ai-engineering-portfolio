@@ -75,6 +75,7 @@ def test_sandbox_limits_and_host_path_translation(tmp_path, fake_docker, monkeyp
     assert kwargs["read_only"] is True
     assert "/tmp" in kwargs["tmpfs"]
     assert kwargs["log_config"]["config"]["max-size"]
+    assert kwargs["log_config"]["config"]["max-file"] == "2"
     for host_path in kwargs["volumes"]:
         assert host_path.startswith("/srv/project/runs/")
 

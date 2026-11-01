@@ -27,10 +27,15 @@ class SemanticCache:
             self._load()
 
     def _get_model(self):
+        # Doble comprobación bajo el RLock: `_embed()` corre fuera del lock de la
+        # caché, así que sin esto las primeras peticiones simultáneas cargaban cada
+        # una su propio modelo ONNX (y competían por descargarlo).
         if self._model is None:
-            from fastembed import TextEmbedding
+            with self._lock:
+                if self._model is None:
+                    from fastembed import TextEmbedding
 
-            self._model = TextEmbedding(model_name=config.CACHE_EMBED_MODEL)
+                    self._model = TextEmbedding(model_name=config.CACHE_EMBED_MODEL)
         return self._model
 
     def _embed(self, text: str) -> np.ndarray:
