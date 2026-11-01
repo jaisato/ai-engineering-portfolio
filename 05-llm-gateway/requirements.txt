@@ -17,4 +17,4 @@ requests>=2.31
 python-dotenv>=1.0
 
 # --- Observabilidad (opcional) ---
-langfuse>=2.50
+langfuse>=3.4                # trazas (API OpenTelemetry de la 3.x); requiere stack Langfuse

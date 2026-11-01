@@ -52,7 +52,10 @@ def _route_slm(prompt: str, task_hint: str | None) -> tuple[str, str]:
         return config.ROUTER_CHEAP_MODEL, "SLM clasificó como SIMPLE"
     except Exception as e:  # noqa: BLE001  # si el SLM no está disponible, no rompemos: reglas.
         model, reason = _route_rules(prompt, task_hint)
-        return model, f"SLM no disponible ({e}); fallback a reglas: {reason}"
+        # Solo el tipo: `reason` llega al cliente en la respuesta, y el mensaje de
+        # la excepción trae la URL de Ollama o el cuerpo de error del proveedor
+        # (la misma fuga que ya se cerró en el respaldo de fallback.py).
+        return model, f"SLM no disponible ({type(e).__name__}); fallback a reglas: {reason}"
 
 
 def route(prompt: str, task_hint: str | None = None) -> tuple[str, str]:

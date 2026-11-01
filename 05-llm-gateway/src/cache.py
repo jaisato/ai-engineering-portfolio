@@ -82,12 +82,17 @@ class SemanticCache:
         if not self.enabled:
             return None
         with self._lock:
-            if self._embeddings is None or not self._entries:
+            if self._embeddings is None or not any(e.get("context", "") == context for e in self._entries):
+                return None
+        # El embedding (inferencia ONNX, decenas de ms) se calcula fuera del lock:
+        # dentro, todas las peticiones del pool quedaban en fila detrás de él.
+        query = self._embed(prompt)
+        with self._lock:
+            if self._embeddings is None:
                 return None
             eligible = [i for i, entry in enumerate(self._entries) if entry.get("context", "") == context]
             if not eligible:
                 return None
-            query = self._embed(prompt)
             if query.shape[0] != self._embeddings.shape[1]:
                 self._entries, self._embeddings = [], None
                 return None
@@ -102,8 +107,8 @@ class SemanticCache:
     def put(self, prompt: str, response: str, model: str, *, context: str = "") -> None:
         if not self.enabled:
             return
+        vector = self._embed(prompt).reshape(1, -1)
         with self._lock:
-            vector = self._embed(prompt).reshape(1, -1)
             if self._embeddings is not None and vector.shape[1] != self._embeddings.shape[1]:
                 self._entries, self._embeddings = [], None
             self._embeddings = vector if self._embeddings is None else np.vstack([self._embeddings, vector])
