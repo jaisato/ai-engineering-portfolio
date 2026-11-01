@@ -12,6 +12,7 @@ En producción los proveedores fallan: 429, 503, timeouts. Un gateway serio:
 """
 from __future__ import annotations
 
+import threading
 import time
 
 from src import config
@@ -24,24 +25,31 @@ class CircuitBreaker:
         self.cooldown = cooldown
         self._fails: dict[str, int] = {}
         self._open_until: dict[str, float] = {}
+        # FastAPI ejecuta los endpoints síncronos en un pool de hilos: sin lock,
+        # dos fallos simultáneos leían el mismo contador y contaban uno.
+        self._lock = threading.Lock()
 
     def is_open(self, key: str) -> bool:
-        until = self._open_until.get(key, 0.0)
-        if until and time.time() < until:
-            return True
-        if until and time.time() >= until:      # enfriado: medio-cierra
-            self._open_until.pop(key, None)
-            self._fails[key] = 0
-        return False
+        with self._lock:
+            until = self._open_until.get(key, 0.0)
+            now = time.time()
+            if until and now < until:
+                return True
+            if until:                            # enfriado: medio-cierra
+                self._open_until.pop(key, None)
+                self._fails[key] = 0
+            return False
 
     def record_success(self, key: str) -> None:
-        self._fails[key] = 0
-        self._open_until.pop(key, None)
+        with self._lock:
+            self._fails[key] = 0
+            self._open_until.pop(key, None)
 
     def record_failure(self, key: str) -> None:
-        self._fails[key] = self._fails.get(key, 0) + 1
-        if self._fails[key] >= self.threshold:
-            self._open_until[key] = time.time() + self.cooldown
+        with self._lock:
+            self._fails[key] = self._fails.get(key, 0) + 1
+            if self._fails[key] >= self.threshold:
+                self._open_until[key] = time.time() + self.cooldown
 
 
 _breaker = CircuitBreaker(config.CIRCUIT_FAIL_THRESHOLD, config.CIRCUIT_COOLDOWN)

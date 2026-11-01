@@ -202,3 +202,70 @@ def test_fallback_note_does_not_echo_provider_message(monkeypatch):
     resp, note = fallback.resilient_complete("gemini-2.5-pro", "hello")
     assert resp is ok
     assert "SECRET" not in note and "RuntimeError" in note
+
+
+def test_slm_router_failure_reason_carries_no_exception_message(monkeypatch):
+    router = importlib.import_module("src.router")
+    providers = importlib.import_module("src.providers")
+    monkeypatch.setattr(config, "ROUTER_MODE", "slm")
+
+    def boom(model, prompt):
+        raise ConnectionError("http://ollama.internal:11434/api/generate refused: secret-body")
+
+    monkeypatch.setattr(providers, "complete", boom)
+    model, reason = router.route("hola")
+    assert model == config.ROUTER_CHEAP_MODEL
+    assert "ConnectionError" in reason
+    assert "ollama.internal" not in reason and "secret-body" not in reason
+
+
+def test_circuit_breaker_counts_concurrent_failures():
+    fallback = importlib.import_module("src.fallback")
+    breaker = fallback.CircuitBreaker(threshold=10_000, cooldown=30)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda _: breaker.record_failure("p:m"), range(2000)))
+    assert breaker._fails["p:m"] == 2000
+
+
+def test_langfuse_trace_uses_current_api_and_one_client(monkeypatch):
+    gateway = importlib.import_module("src.gateway")
+    client = Mock()
+    get_client = Mock(return_value=client)
+    monkeypatch.setitem(sys.modules, "langfuse", SimpleNamespace(get_client=get_client))
+    monkeypatch.setattr(gateway, "_langfuse_client", None)
+    resp = ProviderResponse("answer", "gemini-2.5-flash", "gemini", 3, 5)
+    gateway._maybe_langfuse("q", resp, 0.001, "rules")
+    gateway._maybe_langfuse("q", resp, 0.001, "rules")
+    get_client.assert_called_once()
+    assert client.start_observation.call_count == 2
+    kwargs = client.start_observation.call_args.kwargs
+    assert kwargs["as_type"] == "generation" and kwargs["model"] == "gemini-2.5-flash"
+    assert client.start_observation.return_value.end.call_count == 2
+
+
+def test_cache_embedding_model_is_loaded_once_under_concurrent_calls(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    built = []
+    lock = threading.Lock()
+
+    class SlowTextEmbedding:
+        def __init__(self, model_name=None):
+            time.sleep(0.05)
+            with lock:
+                built.append(self)
+
+        def embed(self, texts):
+            return [np.array([1.0, 0.0], dtype=np.float32) for _ in texts]
+
+    monkeypatch.setitem(sys.modules, "fastembed", SimpleNamespace(TextEmbedding=SlowTextEmbedding))
+    monkeypatch.setattr(config, "CACHE_PATH", tmp_path)
+    monkeypatch.setattr(config, "CACHE_ENABLED", True)
+    cache = SemanticCache()
+    # `_embed()` corre fuera del lock de la caché: la carga perezosa del modelo
+    # tiene que seguir siendo única aunque lleguen las primeras peticiones a la vez.
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda i: cache.put(f"pregunta {i}", "respuesta", "modelo"), range(8)))
+    assert len(built) == 1
+    assert cache.get("pregunta 0") is not None

@@ -116,16 +116,38 @@ def process_request(prompt: str, task_hint: str | None = None,
     )
 
 
-def _maybe_langfuse(prompt, resp, cost, reason) -> None:  # pragma: no cover
-    try:
-        from langfuse import Langfuse
+_langfuse_client = None
+_langfuse_lock = threading.Lock()
 
-        lf = Langfuse()
-        lf.trace(name="gateway", input=prompt, output=resp.text,
-                 metadata={"model": resp.model, "provider": resp.provider,
-                           "cost_usd": cost, "reason": reason})
-    except Exception:  # noqa: BLE001, S110  # telemetría opcional: Langfuse nunca debe romper el gateway
-        pass
+
+def _langfuse():  # pragma: no cover
+    """Cliente Langfuse único por proceso. Crear uno por petición arrancaba en cada
+    llamada sus hilos de envío y su exportador, que nunca se cerraban."""
+    global _langfuse_client
+    with _langfuse_lock:
+        if _langfuse_client is None:
+            from langfuse import get_client
+
+            _langfuse_client = get_client()
+        return _langfuse_client
+
+
+def _maybe_langfuse(prompt, resp, cost, reason) -> None:  # pragma: no cover
+    # API de Langfuse >= 3.4 (OpenTelemetry). `Langfuse().trace(...)` era la API de
+    # la 2.x y desapareció en la 3: con `langfuse>=2.50` sin techo pip instala la
+    # última, la llamada lanzaba AttributeError, el except la tragaba y la
+    # observabilidad quedaba apagada sin ningún aviso.
+    try:
+        generation = _langfuse().start_observation(
+            name="gateway", as_type="generation", input=prompt, output=resp.text,
+            model=resp.model,
+            usage_details={"input": resp.input_tokens, "output": resp.output_tokens},
+            cost_details={"total": cost},
+            metadata={"provider": resp.provider, "reason": reason},
+        )
+        generation.end()
+    except Exception:  # noqa: BLE001  # telemetría opcional: Langfuse nunca debe romper el gateway
+        _log.debug("No se pudo enviar la traza a Langfuse", exc_info=True)
 
 
 def stats_snapshot() -> dict:

@@ -92,6 +92,20 @@ def run_code(code: str, data_path: Path) -> ExecutionResult:
                 daemon_path(out_dir): {"bind": "/out", "mode": "rw"},
             },
             working_dir="/work",
+            # Raíz de solo lectura: el código generado solo puede escribir en /out
+            # (las figuras) y en un /tmp en memoria con tope. matplotlib necesita
+            # un directorio de configuración escribible: se le da /tmp.
+            read_only=True,
+            tmpfs={"/tmp": "rw,noexec,nosuid,size=64m"},
+            environment={"MPLCONFIGDIR": "/tmp", "HOME": "/tmp"},
+            # Lo que el código imprime lo guarda el daemon y luego se lee entero en
+            # memoria con container.logs(): un `while True: print(...)` hasta el
+            # timeout eran cientos de MB en disco del host y en la RAM de la app.
+            # Tope de 2 ficheros de 1 MB: con max-file=1 Docker no rota, trunca el
+            # fichero al llegar al tamaño y podía quedar casi vacío justo al final;
+            # con 2, container.logs() lee también el rotado y conserva siempre el
+            # último MB largo, que es lo único que summary() enseña.
+            log_config={"type": "json-file", "config": {"max-size": "1m", "max-file": "2"}},
             cap_drop=["ALL"],
             security_opt=["no-new-privileges:true"],
             network_disabled=True,                 # SIN red
