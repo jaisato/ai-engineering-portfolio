@@ -69,3 +69,37 @@ def test_build_index_keeps_previous_collection_when_embeddings_fail(monkeypatch)
     with pytest.raises(RuntimeError, match="CUDA"):
         ingest.build_index()
     assert clients and clients[0].deleted is False
+
+
+def test_agentic_models_are_loaded_once_under_concurrent_first_requests(monkeypatch):
+    """El motor agéntico carga BGE-M3, reranker y LLM en el primer nodo: con varias
+    peticiones a la vez, cada una cargaba los suyos (OOM de GPU)."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    from src import graph
+
+    built: dict[str, int] = {"retriever": 0, "reranker": 0, "llm": 0}
+    lock = threading.Lock()
+
+    def slow(kind):
+        def factory():
+            time.sleep(0.05)
+            with lock:
+                built[kind] += 1
+            return object()
+
+        return factory
+
+    monkeypatch.setattr(graph, "HybridRetriever", slow("retriever"))
+    monkeypatch.setattr(graph, "get_reranker", slow("reranker"))
+    monkeypatch.setattr(graph, "get_llm", slow("llm"))
+    monkeypatch.setattr(graph, "_retriever", None)
+    monkeypatch.setattr(graph, "_reranker", None)
+    monkeypatch.setattr(graph, "_llm", None)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: graph._lazy(), range(8)))
+    assert built == {"retriever": 1, "reranker": 1, "llm": 1}
+    assert all(r == results[0] for r in results)
+    assert all(part is not None for part in results[0])

@@ -10,6 +10,7 @@ para evitar bucles infinitos (un fallo clásico de los sistemas agénticos).
 """
 from __future__ import annotations
 
+import threading
 from typing import TypedDict
 
 from langgraph.graph import END, StateGraph
@@ -36,14 +37,28 @@ class RAGState(TypedDict, total=False):
 _retriever: HybridRetriever | None = None
 _reranker = None
 _llm = None
+_lazy_lock = threading.Lock()
 
 
 def _lazy():
+    """Retriever (BGE-M3 + BM25), reranker y LLM, creados una sola vez por proceso.
+
+    AgenticRAG solo compila el grafo: los modelos se cargan en el primer nodo que
+    los usa. Sin candado, las primeras peticiones simultáneas (pool de hilos de
+    FastAPI, cola de Gradio) veían ``_retriever is None`` a la vez y cada una
+    cargaba su BGE-M3 y su reranker en la GPU: el OOM que ``api.get_engine`` ya
+    evitaba para el motor, pero que aquí seguía ocurriendo un nivel más abajo. El
+    ``lru_cache`` de get_embedder/get_reranker/get_llm tampoco lo impide: no
+    serializa la primera llamada. ``_retriever`` se asigna el último porque es la
+    marca de que los tres están listos.
+    """
     global _retriever, _reranker, _llm
     if _retriever is None:
-        _retriever = HybridRetriever()
-        _reranker = get_reranker()
-        _llm = get_llm()
+        with _lazy_lock:
+            if _retriever is None:
+                _reranker = get_reranker()
+                _llm = get_llm()
+                _retriever = HybridRetriever()
     return _retriever, _reranker, _llm
 
 
