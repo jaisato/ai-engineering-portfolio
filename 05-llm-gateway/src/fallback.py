@@ -1,7 +1,9 @@
 """Resiliencia: reintentos con backoff + circuit breaker + modelo de respaldo.
 
 En producción los proveedores fallan: 429, 503, timeouts. Un gateway serio:
-  - Reintenta con backoff exponencial los errores transitorios.
+  - Reintenta con backoff exponencial los errores transitorios. Los que dependen de
+    la petición (400/413/422: prompt rechazado o demasiado grande) no se reintentan
+    ni cuentan para el circuito, porque no dicen nada de la salud del modelo.
   - Abre un "circuito" por modelo tras N fallos seguidos, para dejar de
     martillear un modelo caído o sin cuota durante un tiempo de enfriamiento.
     Por modelo y no por proveedor: el respaldo suele ser otro modelo del mismo
@@ -63,6 +65,26 @@ def _breaker_key(model: str) -> str:
     return f"{provider_name(model)}:{model}"
 
 
+#: Respuestas HTTP del proveedor que dependen de la PETICIÓN, no del modelo: prompt mal
+#: formado o rechazado (400), demasiado grande (413) o inválido para ese modelo (422).
+#: Repetirla da lo mismo y no dicen nada de la salud del modelo.
+_REQUEST_ERROR_STATUSES = frozenset({400, 413, 422})
+
+
+def _http_status(exc: Exception) -> int | None:
+    """Código HTTP de un error de proveedor, si lo lleva: ``code`` en google-genai,
+    ``status_code`` en ollama y LiteLLM, ``response.status_code`` en httpx."""
+    for value in (getattr(exc, "status_code", None), getattr(exc, "code", None),
+                  getattr(getattr(exc, "response", None), "status_code", None)):
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return None
+
+
+def _is_request_error(exc: Exception) -> bool:
+    return _http_status(exc) in _REQUEST_ERROR_STATUSES
+
+
 def _call_with_retries(model: str, prompt: str) -> ProviderResponse:
     last_exc: Exception | None = None
     for attempt in range(config.MAX_RETRIES + 1):
@@ -70,7 +92,13 @@ def _call_with_retries(model: str, prompt: str) -> ProviderResponse:
             resp = complete(model, prompt)
             _breaker.record_success(_breaker_key(model))
             return resp
-        except Exception as e:                   # noqa: BLE001
+        except Exception as e:
+            if _is_request_error(e):
+                # Ni reintento ni fallo del circuito: con MAX_RETRIES=2 y umbral 3, una sola
+                # petición rechazada (p. ej. un 400 por política de contenido) abría el circuito
+                # del modelo, y repetida contra el respaldo, también el suyo: 30 s de 503 para
+                # todos los clientes provocados por un único prompt.
+                raise
             last_exc = e
             _breaker.record_failure(_breaker_key(model))
             if attempt < config.MAX_RETRIES:

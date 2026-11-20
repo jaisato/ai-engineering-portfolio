@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from src import config
+from src.images import gemini_image
 from src.schema import Document, document_schema_json
 
 PROMPT = """Analiza el DOCUMENTO de la imagen y extrae sus datos como JSON válido conforme
@@ -31,9 +32,7 @@ def extract_image(image_path: str | Path) -> Document:
         raise SystemExit("Falta GEMINI_API_KEY en .env.")
     client = genai.Client(api_key=config.GEMINI_API_KEY)
 
-    image_bytes = Path(image_path).read_bytes()
-    suffix = Path(image_path).suffix.lower().lstrip(".")
-    mime = "image/png" if suffix == "png" else "image/jpeg"
+    image_bytes, mime = gemini_image(image_path)
 
     resp = client.models.generate_content(
         model=config.GEMINI_MODEL,

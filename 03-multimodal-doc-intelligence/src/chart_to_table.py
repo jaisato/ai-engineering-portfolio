@@ -7,6 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from src import config
+from src.images import gemini_image
 from src.schema import TableExtraction
 
 PROMPT = """Observa el GRÁFICO de la imagen y reconstruye los datos subyacentes como tabla.
@@ -29,8 +30,7 @@ def chart_to_table(image_path: str | Path) -> TableExtraction:
         from google.genai import types
 
         client = genai.Client(api_key=config.GEMINI_API_KEY)
-        data = Path(image_path).read_bytes()
-        mime = "image/png" if str(image_path).lower().endswith("png") else "image/jpeg"
+        data, mime = gemini_image(image_path)
         resp = client.models.generate_content(
             model=config.GEMINI_MODEL,
             contents=[types.Part.from_bytes(data=data, mime_type=mime), PROMPT],

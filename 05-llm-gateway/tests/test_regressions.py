@@ -269,3 +269,45 @@ def test_cache_embedding_model_is_loaded_once_under_concurrent_calls(tmp_path, m
         list(pool.map(lambda i: cache.put(f"pregunta {i}", "respuesta", "modelo"), range(8)))
     assert len(built) == 1
     assert cache.get("pregunta 0") is not None
+
+
+class _ProviderHTTPError(Exception):
+    """Como google.genai.errors.APIError (``code``) u ollama.ResponseError (``status_code``)."""
+
+    def __init__(self, status: int, attr: str = "code") -> None:
+        super().__init__(f"HTTP {status}")
+        setattr(self, attr, status)
+
+
+@pytest.mark.parametrize("attr", ["code", "status_code"])
+def test_rejected_request_neither_retries_nor_opens_circuits(monkeypatch, attr):
+    from src import fallback
+
+    monkeypatch.setattr(config, "MAX_RETRIES", 2)
+    monkeypatch.setattr(config, "RETRY_BACKOFF", 0.0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", "gemini-2.5-flash")
+    breaker = fallback.CircuitBreaker(threshold=3, cooldown=30)
+    monkeypatch.setattr(fallback, "_breaker", breaker)
+    provider = Mock(side_effect=_ProviderHTTPError(400, attr))
+    monkeypatch.setattr(fallback, "complete", provider)
+    with pytest.raises(_ProviderHTTPError):
+        fallback.resilient_complete("gemini-2.5-pro", "prompt que el proveedor rechaza")
+    # Un intento en el primario y otro en el respaldo, sin reintentos...
+    assert [c.args[0] for c in provider.call_args_list] == ["gemini-2.5-pro", "gemini-2.5-flash"]
+    # ...y ningún circuito abierto: el resto de clientes sigue usando los dos modelos.
+    assert not breaker.is_open(fallback._breaker_key("gemini-2.5-pro"))
+    assert not breaker.is_open(fallback._breaker_key("gemini-2.5-flash"))
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+def test_transient_provider_errors_are_still_retried(monkeypatch, status):
+    from src import fallback
+
+    monkeypatch.setattr(config, "MAX_RETRIES", 2)
+    monkeypatch.setattr(config, "RETRY_BACKOFF", 0.0)
+    monkeypatch.setattr(fallback, "_breaker", fallback.CircuitBreaker(threshold=10, cooldown=30))
+    ok = ProviderResponse("ok", "gemini-2.5-pro", "gemini", 1, 1)
+    provider = Mock(side_effect=[_ProviderHTTPError(status), _ProviderHTTPError(status), ok])
+    monkeypatch.setattr(fallback, "complete", provider)
+    actual, note = fallback.resilient_complete("gemini-2.5-pro", "hello")
+    assert actual is ok and note == "" and provider.call_count == 3
