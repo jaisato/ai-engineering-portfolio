@@ -28,6 +28,7 @@ from src.fallback import resilient_complete
 from src.router import route
 
 _cache = SemanticCache()
+_log = logging.getLogger("llm_gateway")
 
 # --- Métricas globales (en memoria, con lock) ---
 _lock = threading.Lock()
@@ -56,15 +57,29 @@ def _bump(model: str) -> None:
     STATS["by_model"][model] = STATS["by_model"].get(model, 0) + 1
 
 
+def _cache_call(action: str, method, *args, **kwargs):
+    """Llama a la caché sin dejar que su fallo tumbe la petición (devuelve None)."""
+    try:
+        return method(*args, **kwargs)
+    except Exception as exc:  # noqa: BLE001  # la caché es opcional: se sigue sin ella
+        # Solo el tipo, como en el resto del gateway: el mensaje puede citar el prompt.
+        _log.warning("No se pudo %s la caché semántica (%s); sigo sin ella",
+                     action, type(exc).__name__)
+        return None
+
+
 def process_request(prompt: str, task_hint: str | None = None,
                     force_model: str | None = None, use_cache: bool = True) -> GatewayResult:
     t0 = time.time()
 
     cache_context = json.dumps([force_model, task_hint], ensure_ascii=False) if force_model or task_hint else ""
 
-    # 1. Caché semántica
+    # 1. Caché semántica. Es una optimización: si falla (el modelo de embeddings no
+    # se puede descargar, una caché ilegible), la petición sigue sin ella. Antes la
+    # excepción subía hasta /v1/chat y TODAS las peticiones eran un 503 «ningún
+    # proveedor disponible» con el proveedor LLM perfectamente sano.
     if use_cache:
-        hit = _cache.get(prompt, context=cache_context)
+        hit = _cache_call("leer de", _cache.get, prompt, context=cache_context)
         if hit is not None:
             in_tok = costs.estimate_tokens(prompt)
             out_tok = costs.estimate_tokens(hit["response"])
@@ -92,9 +107,10 @@ def process_request(prompt: str, task_hint: str | None = None,
     if note:
         reason = f"{reason}; {note}"
 
-    # 4. Caché + métricas
+    # 4. Caché + métricas. Un fallo al guardar (disco lleno, embedding inválido) no
+    # tira una respuesta que el proveedor ya ha cobrado.
     if use_cache:
-        _cache.put(prompt, resp.text, resp.model, context=cache_context)
+        _cache_call("guardar en", _cache.put, prompt, resp.text, resp.model, context=cache_context)
     cost = costs.cost_usd(resp.model, resp.input_tokens, resp.output_tokens)
     saved_routing = costs.savings_from_routing(
         config.ROUTER_STRONG_MODEL, resp.model, resp.input_tokens, resp.output_tokens
@@ -165,7 +181,6 @@ def stats_snapshot() -> dict:
 # FastAPI
 # --------------------------------------------------------------------------- #
 app = FastAPI(title="LLM Gateway", version="1.0.0")
-_log = logging.getLogger("llm_gateway")
 if not config.GATEWAY_API_KEY:
     _log.warning("GATEWAY_API_KEY no definido: la API queda abierta (solo para uso local).")
 

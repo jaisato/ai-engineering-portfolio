@@ -311,3 +311,44 @@ def test_transient_provider_errors_are_still_retried(monkeypatch, status):
     monkeypatch.setattr(fallback, "complete", provider)
     actual, note = fallback.resilient_complete("gemini-2.5-pro", "hello")
     assert actual is ok and note == "" and provider.call_count == 3
+
+
+class _BrokenCache:
+    """Caché cuyo modelo de embeddings no se puede cargar (sin red, disco lleno...)."""
+
+    def __init__(self, fail_get: bool = True, fail_put: bool = True) -> None:
+        self.fail_get, self.fail_put = fail_get, fail_put
+        self.puts = 0
+
+    def get(self, prompt, *, context=""):
+        if self.fail_get:
+            raise OSError("no se pudo descargar BAAI/bge-small-en-v1.5")
+
+    def put(self, prompt, response, model, *, context=""):
+        self.puts += 1
+        if self.fail_put:
+            raise OSError("No space left on device")
+
+
+@pytest.mark.parametrize("fail_get,fail_put", [(True, True), (False, True), (True, False)])
+def test_a_broken_cache_does_not_take_the_gateway_down(monkeypatch, fail_get, fail_put):
+    """La caché es una optimización: si falla, la petición sigue sin ella.
+
+    Antes su excepción subía hasta /v1/chat como un 503 «ningún proveedor
+    disponible» aunque el proveedor respondiera, o tiraba una respuesta ya cobrada.
+    """
+    gateway = importlib.import_module("src.gateway")
+    monkeypatch.setattr(config, "LANGFUSE_ENABLED", False)
+    broken = _BrokenCache(fail_get=fail_get, fail_put=fail_put)
+    monkeypatch.setattr(gateway, "_cache", broken)
+    answer = ProviderResponse("respuesta", "gemini-2.5-flash", "gemini", 3, 5)
+    provider = Mock(return_value=(answer, ""))
+    monkeypatch.setattr(gateway, "resilient_complete", provider)
+    before = gateway.stats_snapshot()["requests"]
+
+    result = gateway.process_request("hola")
+
+    assert result.response == "respuesta" and not result.cached
+    provider.assert_called_once()
+    assert broken.puts == 1
+    assert gateway.stats_snapshot()["requests"] == before + 1
