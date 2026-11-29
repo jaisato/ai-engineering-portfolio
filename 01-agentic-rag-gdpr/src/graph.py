@@ -10,6 +10,7 @@ para evitar bucles infinitos (un fallo clásico de los sistemas agénticos).
 """
 from __future__ import annotations
 
+import re
 import threading
 from typing import TypedDict
 
@@ -101,11 +102,27 @@ def node_rerank(state: RAGState) -> RAGState:
     return {"reranked": top}
 
 
+#: Primer veredicto de la respuesta del juez: «SUFICIENTE» o «INSUFICIENTE».
+_VERDICT_RE = re.compile(r"\b(IN)?SUFICIENTE\b")
+
+
+def is_sufficient(verdict: str) -> bool:
+    """¿El juez dio el contexto por suficiente?
+
+    ``"SUFICIENTE" in verdict`` era cierto también con «INSUFICIENTE», que lo
+    contiene: el agente nunca reformulaba y el bucle corrective-RAG era código
+    muerto. Manda el primer veredicto que aparezca; sin ninguno, insuficiente
+    (como antes).
+    """
+    match = _VERDICT_RE.search(verdict.upper())
+    return match is not None and match.group(1) is None
+
+
 def node_grade(state: RAGState) -> RAGState:
     _, _, llm = _lazy()
     context = format_context(state.get("reranked", []))
     verdict = llm.generate(GRADE_PROMPT.format(question=state["question"], context=context))
-    return {"sufficient": "SUFICIENTE" in verdict.upper()}
+    return {"sufficient": is_sufficient(verdict)}
 
 
 def node_refine(state: RAGState) -> RAGState:

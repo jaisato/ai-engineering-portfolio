@@ -138,8 +138,8 @@ class _FakeReranker:
 def _agent(monkeypatch, grades):
     from src import graph
 
-    retriever = _FakeRetriever()
-    monkeypatch.setattr(graph, "_lazy", lambda: (retriever, _FakeReranker(), _FakeLLM(grades)))
+    retriever, reranker, llm = _FakeRetriever(), _FakeReranker(), _FakeLLM(grades)
+    monkeypatch.setattr(graph, "_lazy", lambda: (retriever, reranker, llm))
     return graph.AgenticRAG(), retriever
 
 
@@ -159,7 +159,39 @@ def test_decompose_caps_the_number_of_sub_queries(monkeypatch):
                 return "\n".join(f"sub {i}" for i in range(10))
             return super().generate(prompt)
 
-    retriever = _FakeRetriever()
-    monkeypatch.setattr(graph, "_lazy", lambda: (retriever, _FakeReranker(), Verbose(["SUFICIENTE"])))
+    retriever, reranker, llm = _FakeRetriever(), _FakeReranker(), Verbose(["SUFICIENTE"])
+    monkeypatch.setattr(graph, "_lazy", lambda: (retriever, reranker, llm))
     graph.AgenticRAG().answer("pregunta")
     assert retriever.queries == ["sub 0", "sub 1", "sub 2"]
+
+
+def test_refined_query_replaces_sub_queries_after_refine(monkeypatch):
+    """Con «INSUFICIENTE» el agente reformula y vuelve a buscar con la consulta nueva.
+
+    Antes «INSUFICIENTE» contaba como suficiente (contiene «SUFICIENTE») y el
+    bucle de refinamiento no se ejecutaba nunca.
+    """
+    agent, retriever = _agent(monkeypatch, ["INSUFICIENTE", "SUFICIENTE"])
+    res = agent.answer("¿Plazo de notificación de una brecha?")
+    assert res["attempts"] == 1
+    assert retriever.queries[-1] == "notificación brecha autoridad de control 72 horas"
+    assert len(retriever.queries) == 3  # dos subpreguntas + la consulta refinada
+
+
+@pytest.mark.parametrize(
+    ("verdict", "expected"),
+    [
+        ("SUFICIENTE", True),
+        ("Suficiente.", True),
+        ("**SUFICIENTE**", True),
+        ("INSUFICIENTE", False),
+        ("insuficiente: faltan los plazos", False),
+        ("El contexto es INSUFICIENTE", False),
+        ("No lo sé", False),
+        ("", False),
+    ],
+)
+def test_grade_verdict_parsing(verdict, expected):
+    from src.graph import is_sufficient
+
+    assert is_sufficient(verdict) is expected
