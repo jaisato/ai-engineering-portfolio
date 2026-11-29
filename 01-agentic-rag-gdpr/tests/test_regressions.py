@@ -103,3 +103,63 @@ def test_agentic_models_are_loaded_once_under_concurrent_first_requests(monkeypa
     assert built == {"retriever": 1, "reranker": 1, "llm": 1}
     assert all(r == results[0] for r in results)
     assert all(part is not None for part in results[0])
+
+
+class _FakeLLM:
+    """Responde a cada prompt del grafo según su plantilla."""
+
+    def __init__(self, grades):
+        self.grades = list(grades)
+
+    def generate(self, prompt):
+        if prompt.startswith("Descompón"):
+            return "- ¿Cuál es el plazo de notificación?\n- ¿A quién se notifica?"
+        if prompt.startswith("Evalúa"):
+            return self.grades.pop(0)
+        if prompt.startswith("La búsqueda anterior"):
+            return "notificación brecha autoridad de control 72 horas"
+        return "respuesta"
+
+
+class _FakeRetriever:
+    def __init__(self):
+        self.queries = []
+
+    def retrieve(self, query):
+        self.queries.append(query)
+        return [{"id": query, "text": query, "source": "rgpd", "article": "33"}]
+
+
+class _FakeReranker:
+    def rerank(self, question, docs, top_n):
+        return docs[:top_n]
+
+
+def _agent(monkeypatch, grades):
+    from src import graph
+
+    retriever = _FakeRetriever()
+    monkeypatch.setattr(graph, "_lazy", lambda: (retriever, _FakeReranker(), _FakeLLM(grades)))
+    return graph.AgenticRAG(), retriever
+
+
+def test_first_retrieval_uses_the_decomposed_sub_queries(monkeypatch):
+    """`retrieve` descartaba las subpreguntas si el LLM no repetía la pregunta literal."""
+    agent, retriever = _agent(monkeypatch, ["SUFICIENTE"])
+    agent.answer("¿Cuál es el plazo para notificar una violación de seguridad y a quién?")
+    assert retriever.queries == ["¿Cuál es el plazo de notificación?", "¿A quién se notifica?"]
+
+
+def test_decompose_caps_the_number_of_sub_queries(monkeypatch):
+    from src import graph
+
+    class Verbose(_FakeLLM):
+        def generate(self, prompt):
+            if prompt.startswith("Descompón"):
+                return "\n".join(f"sub {i}" for i in range(10))
+            return super().generate(prompt)
+
+    retriever = _FakeRetriever()
+    monkeypatch.setattr(graph, "_lazy", lambda: (retriever, _FakeReranker(), Verbose(["SUFICIENTE"])))
+    graph.AgenticRAG().answer("pregunta")
+    assert retriever.queries == ["sub 0", "sub 1", "sub 2"]

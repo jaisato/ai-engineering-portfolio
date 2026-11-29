@@ -62,19 +62,30 @@ def _lazy():
     return _retriever, _reranker, _llm
 
 
+#: Subpreguntas que se usan como mucho: el prompt pide 1-3 y cada una es una
+#: búsqueda densa + BM25; un modelo que devuelve una lista larga no la multiplica.
+MAX_SUB_QUERIES = 3
+
+
 def node_decompose(state: RAGState) -> RAGState:
     _, _, llm = _lazy()
     raw = llm.generate(DECOMPOSE_PROMPT.format(question=state["question"]))
     subs = [ln.strip("-• ").strip() for ln in raw.splitlines() if ln.strip()]
-    subs = subs or [state["question"]]
+    subs = subs[:MAX_SUB_QUERIES] or [state["question"]]
     return {"sub_queries": subs, "search_query": state["question"], "attempts": 0}
 
 
 def node_retrieve(state: RAGState) -> RAGState:
     retriever, _, _ = _lazy()
-    queries = state.get("sub_queries", [state["question"]])
-    if state.get("search_query") and state["search_query"] not in queries:
+    if state.get("attempts", 0) and state.get("search_query"):
+        # Tras `refine`: la consulta reformulada sustituye a las subpreguntas.
         queries = [state["search_query"]]
+    else:
+        # Primera pasada: las subpreguntas de `decompose`. Antes se descartaban
+        # salvo que el LLM repitiera la pregunta literal (`search_query` es la
+        # pregunta original y casi nunca está entre ellas): la búsqueda usaba solo
+        # la pregunta y la descomposición era una llamada al LLM tirada.
+        queries = state.get("sub_queries") or [state["question"]]
     seen, merged = set(), []
     for q in queries:
         for d in retriever.retrieve(q):
