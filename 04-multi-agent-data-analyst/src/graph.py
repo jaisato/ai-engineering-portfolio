@@ -19,6 +19,7 @@ Diferenciadores de "producción" (no de juguete):
 from __future__ import annotations
 
 import csv
+import re
 from pathlib import Path
 
 from langgraph.graph import END, StateGraph
@@ -63,20 +64,31 @@ def _schema_preview(path: Path, n_rows: int = 5) -> str:
     return "\n".join(lines)
 
 
+#: Bloque cercado: la valla de apertura con su etiqueta opcional de lenguaje (lo
+#: que queda de esa línea) y el contenido hasta la valla de cierre, o hasta el
+#: final si la respuesta llegó cortada.
+_FENCE_RE = re.compile(r"```[ \t]*([^\n`]*)\n(.*?)(?:```|\Z)", re.DOTALL)
+_PYTHON_TAGS = {"", "python", "python3", "py", "py3"}
+
+
 def _extract_code(raw: str) -> str:
-    """Quita vallas markdown ```python ... ``` si el modelo las añade."""
+    """Quita vallas markdown (```python ... ```) si el modelo las añade.
+
+    Se prefiere el primer bloque etiquetado como Python (o sin etiqueta). Antes
+    solo se reconocía la etiqueta ``python`` en minúscula y pegada: con
+    ```py o ```Python la etiqueta se quedaba como primera línea del código
+    (``NameError: name 'py' is not defined``) y se quemaba un intento del
+    sandbox; un texto previo que empezara por «python» se tomaba por código, y
+    una respuesta cortada sin valla de cierre se ejecutaba con la valla dentro.
+    """
     txt = raw.strip()
-    if "```" in txt:
-        # nos quedamos con el contenido del primer bloque cercado
-        parts = txt.split("```")
-        for part in parts:
-            p = part.strip()
-            if p.startswith("python"):
-                return p[len("python"):].strip()
-        # si no hay etiqueta de lenguaje, usa el bloque del medio
-        if len(parts) >= 3:
-            return parts[1].strip()
-    return txt
+    bloques = [(tag.strip().lower(), body) for tag, body in _FENCE_RE.findall(txt)]
+    if not bloques:
+        return txt
+    for tag, body in bloques:
+        if tag in _PYTHON_TAGS:
+            return body.strip()
+    return bloques[0][1].strip()
 
 
 # --------------------------------------------------------------------------- #

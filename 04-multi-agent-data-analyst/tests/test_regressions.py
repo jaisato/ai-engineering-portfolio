@@ -110,3 +110,25 @@ def test_run_inputs_are_removed_but_figures_kept(tmp_path, fake_docker):
     run_dir = Path(result.figures[0]).parent.parent
     assert sorted(p.name for p in run_dir.iterdir()) == ["out"]
     assert data.exists(), "el dataset original no se toca"
+
+
+@pytest.mark.parametrize(
+    ("raw", "code"),
+    [
+        ("print(1)", "print(1)"),
+        ("```python\nprint(1)\n```", "print(1)"),
+        ("```py\nprint(1)\n```", "print(1)"),
+        ("```Python\nprint(1)\n```", "print(1)"),
+        ("```python3\nprint(1)\n```", "print(1)"),
+        ("```\nprint(1)\n```", "print(1)"),
+        ("Aquí tienes:\n```python\nprint(1)\n```\nEspero que sirva.", "print(1)"),
+        ("python es ideal para esto:\n```python\nprint(1)\n```", "print(1)"),
+        ("```bash\npip install x\n```\n```python\nprint(1)\n```", "print(1)"),
+        ("```python\nprint(1)\nprint(2)", "print(1)\nprint(2)"),  # respuesta cortada
+    ],
+)
+def test_extract_code_strips_any_python_fence(raw, code):
+    """Con ```py o ```Python la etiqueta quedaba como primera línea del código."""
+    from src.graph import _extract_code
+
+    assert _extract_code(raw) == code
