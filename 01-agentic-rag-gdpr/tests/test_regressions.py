@@ -103,3 +103,109 @@ def test_agentic_models_are_loaded_once_under_concurrent_first_requests(monkeypa
     assert built == {"retriever": 1, "reranker": 1, "llm": 1}
     assert all(r == results[0] for r in results)
     assert all(part is not None for part in results[0])
+
+
+class _FakeLLM:
+    """Responde a cada prompt del grafo según su plantilla."""
+
+    def __init__(self, grades):
+        self.grades = list(grades)
+
+    def generate(self, prompt):
+        if prompt.startswith("Descompón"):
+            return "- ¿Cuál es el plazo de notificación?\n- ¿A quién se notifica?"
+        if prompt.startswith("Evalúa"):
+            return self.grades.pop(0)
+        if prompt.startswith("La búsqueda anterior"):
+            return "notificación brecha autoridad de control 72 horas"
+        return "respuesta"
+
+
+class _FakeRetriever:
+    def __init__(self):
+        self.queries = []
+
+    def retrieve(self, query):
+        self.queries.append(query)
+        return [{"id": query, "text": query, "source": "rgpd", "article": "33"}]
+
+
+class _FakeReranker:
+    def rerank(self, question, docs, top_n):
+        return docs[:top_n]
+
+
+def _agent(monkeypatch, grades):
+    from src import graph
+
+    retriever, reranker, llm = _FakeRetriever(), _FakeReranker(), _FakeLLM(grades)
+    monkeypatch.setattr(graph, "_lazy", lambda: (retriever, reranker, llm))
+    return graph.AgenticRAG(), retriever
+
+
+def test_first_retrieval_uses_the_decomposed_sub_queries(monkeypatch):
+    """`retrieve` descartaba las subpreguntas si el LLM no repetía la pregunta literal."""
+    agent, retriever = _agent(monkeypatch, ["SUFICIENTE"])
+    agent.answer("¿Cuál es el plazo para notificar una violación de seguridad y a quién?")
+    assert retriever.queries == ["¿Cuál es el plazo de notificación?", "¿A quién se notifica?"]
+
+
+def test_decompose_caps_the_number_of_sub_queries(monkeypatch):
+    from src import graph
+
+    class Verbose(_FakeLLM):
+        def generate(self, prompt):
+            if prompt.startswith("Descompón"):
+                return "\n".join(f"sub {i}" for i in range(10))
+            return super().generate(prompt)
+
+    retriever, reranker, llm = _FakeRetriever(), _FakeReranker(), Verbose(["SUFICIENTE"])
+    monkeypatch.setattr(graph, "_lazy", lambda: (retriever, reranker, llm))
+    graph.AgenticRAG().answer("pregunta")
+    assert retriever.queries == ["sub 0", "sub 1", "sub 2"]
+
+
+def test_refined_query_replaces_sub_queries_after_refine(monkeypatch):
+    """Con «INSUFICIENTE» el agente reformula y vuelve a buscar con la consulta nueva.
+
+    Antes «INSUFICIENTE» contaba como suficiente (contiene «SUFICIENTE») y el
+    bucle de refinamiento no se ejecutaba nunca.
+    """
+    agent, retriever = _agent(monkeypatch, ["INSUFICIENTE", "SUFICIENTE"])
+    res = agent.answer("¿Plazo de notificación de una brecha?")
+    assert res["attempts"] == 1
+    assert retriever.queries[-1] == "notificación brecha autoridad de control 72 horas"
+    assert len(retriever.queries) == 3  # dos subpreguntas + la consulta refinada
+
+
+@pytest.mark.parametrize(
+    ("verdict", "expected"),
+    [
+        ("SUFICIENTE", True),
+        ("Suficiente.", True),
+        ("**SUFICIENTE**", True),
+        ("INSUFICIENTE", False),
+        ("insuficiente: faltan los plazos", False),
+        ("El contexto es INSUFICIENTE", False),
+        ("No lo sé", False),
+        ("", False),
+        # El caso contrario: «suficiente» dentro de una frase que lo niega, o antes
+        # del veredicto real. Ante la duda, insuficiente (cuesta una reformulación).
+        ("No es suficiente", False),
+        ("NO SUFICIENTE", False),
+        ("El contexto no resulta suficiente para responder con rigor", False),
+        ("No hay contexto suficiente", False),
+        ("Sería suficiente si citara el artículo 33, pero no lo cita: INSUFICIENTE", False),
+        ("SUFICIENTE o INSUFICIENTE: INSUFICIENTE", False),
+        ("in-suficiente", False),
+        ("Es autosuficiente", False),
+        ("El contexto es suficiente; no falta nada", True),
+        ("No cabe duda de que el contexto es suficiente", True),
+        ("Los fragmentos son suficientes", True),
+        ("_SUFICIENTE_", True),
+    ],
+)
+def test_grade_verdict_parsing(verdict, expected):
+    from src.graph import is_sufficient
+
+    assert is_sufficient(verdict) is expected

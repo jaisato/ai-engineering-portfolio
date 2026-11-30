@@ -10,6 +10,7 @@ para evitar bucles infinitos (un fallo clásico de los sistemas agénticos).
 """
 from __future__ import annotations
 
+import re
 import threading
 from typing import TypedDict
 
@@ -62,19 +63,30 @@ def _lazy():
     return _retriever, _reranker, _llm
 
 
+#: Subpreguntas que se usan como mucho: el prompt pide 1-3 y cada una es una
+#: búsqueda densa + BM25; un modelo que devuelve una lista larga no la multiplica.
+MAX_SUB_QUERIES = 3
+
+
 def node_decompose(state: RAGState) -> RAGState:
     _, _, llm = _lazy()
     raw = llm.generate(DECOMPOSE_PROMPT.format(question=state["question"]))
     subs = [ln.strip("-• ").strip() for ln in raw.splitlines() if ln.strip()]
-    subs = subs or [state["question"]]
+    subs = subs[:MAX_SUB_QUERIES] or [state["question"]]
     return {"sub_queries": subs, "search_query": state["question"], "attempts": 0}
 
 
 def node_retrieve(state: RAGState) -> RAGState:
     retriever, _, _ = _lazy()
-    queries = state.get("sub_queries", [state["question"]])
-    if state.get("search_query") and state["search_query"] not in queries:
+    if state.get("attempts", 0) and state.get("search_query"):
+        # Tras `refine`: la consulta reformulada sustituye a las subpreguntas.
         queries = [state["search_query"]]
+    else:
+        # Primera pasada: las subpreguntas de `decompose`. Antes se descartaban
+        # salvo que el LLM repitiera la pregunta literal (`search_query` es la
+        # pregunta original y casi nunca está entre ellas): la búsqueda usaba solo
+        # la pregunta y la descomposición era una llamada al LLM tirada.
+        queries = state.get("sub_queries") or [state["question"]]
     seen, merged = set(), []
     for q in queries:
         for d in retriever.retrieve(q):
@@ -90,11 +102,35 @@ def node_rerank(state: RAGState) -> RAGState:
     return {"reranked": top}
 
 
+#: «SUFICIENTE» como palabra: ni «INSUFICIENTE» ni «AUTOSUFICIENTE» (`_` no cuenta
+#: como letra, por «_SUFICIENTE_»).
+_SUFFICIENT_RE = re.compile(r"(?<![^\W_])SUFICIENTES?(?![^\W_])")
+#: Señales de lo contrario: «INSUFICIENTE» o una negación poco antes de
+#: «SUFICIENTE» («no es suficiente», «no hay contexto suficiente»).
+_INSUFFICIENT_RE = re.compile(
+    r"\bIN[\s-]?SUFICIENTES?\b|\b(?:NO|NI|TAMPOCO)\b(?:\s+\w+){0,3}?\s+SUFICIENTES?\b"
+)
+
+
+def is_sufficient(verdict: str) -> bool:
+    """¿El juez dio el contexto por suficiente?
+
+    ``"SUFICIENTE" in verdict`` era cierto también con «INSUFICIENTE», que lo
+    contiene: el agente nunca reformulaba y el bucle corrective-RAG era código
+    muerto. Tampoco basta con el primer veredicto que aparezca: «No es
+    suficiente» o «Sería suficiente si…: INSUFICIENTE» también dicen que no.
+    Solo es suficiente si lo dice y nada lo niega; ante la duda, insuficiente
+    (cuesta una reformulación, acotada por MAX_REFINE_ATTEMPTS).
+    """
+    text = verdict.upper()
+    return bool(_SUFFICIENT_RE.search(text)) and not _INSUFFICIENT_RE.search(text)
+
+
 def node_grade(state: RAGState) -> RAGState:
     _, _, llm = _lazy()
     context = format_context(state.get("reranked", []))
     verdict = llm.generate(GRADE_PROMPT.format(question=state["question"], context=context))
-    return {"sufficient": "SUFICIENTE" in verdict.upper()}
+    return {"sufficient": is_sufficient(verdict)}
 
 
 def node_refine(state: RAGState) -> RAGState:

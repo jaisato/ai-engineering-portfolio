@@ -19,6 +19,7 @@ Diferenciadores de "producción" (no de juguete):
 from __future__ import annotations
 
 import csv
+import re
 from pathlib import Path
 
 from langgraph.graph import END, StateGraph
@@ -63,20 +64,70 @@ def _schema_preview(path: Path, n_rows: int = 5) -> str:
     return "\n".join(lines)
 
 
+_PYTHON_TAGS = {"python", "python3", "py", "py3"}
+#: Una palabra sola en la línea de la valla es su etiqueta de lenguaje (python, bash,
+#: c++, {r}). Solo admite caracteres con los que no se escribe una sentencia: nada de
+#: «=», paréntesis, dos puntos ni espacios.
+_LANG_RE = re.compile(r"[\w+#.{}-]+")
+
+
+def _split_fence_line(line: str) -> tuple[str, str]:
+    """(etiqueta, código) de la línea de una valla de apertura.
+
+    ``python`` -> ("python", ""); ``python n=10`` -> ("python", "n=10");
+    ``print(1)`` -> ("", "print(1)"). El modelo a veces empieza el código en la
+    misma línea que la valla: todo lo que no sea una etiqueta sola, o lo que
+    siga a una etiqueta de Python, es código y no se descarta.
+    """
+    line = line.strip().strip("`").strip()  # el acento de más de una valla de cuatro
+    if not line or _LANG_RE.fullmatch(line):
+        return line.lower(), ""
+    first, *rest = line.split(None, 1)
+    if rest and first.lower() in _PYTHON_TAGS:
+        return first.lower(), rest[0]
+    return "", line
+
+
 def _extract_code(raw: str) -> str:
-    """Quita vallas markdown ```python ... ``` si el modelo las añade."""
+    """Quita vallas markdown (```python ... ```) si el modelo las añade.
+
+    Las vallas se emparejan en orden (abre, cierra, abre...): lo que queda entre
+    una de apertura y la siguiente es un bloque, y una valla de cierre nunca abre
+    otro (con ```print(1)``` seguido de una explicación, se tomaba la explicación
+    por el código). Una última valla sin cerrar solo abre un bloque (respuesta
+    cortada) si trae etiqueta de Python o si empieza línea y lleva un salto
+    detrás; un ``` suelto, por ejemplo dentro de una cadena de un código sin
+    vallas, no abre nada. De los bloques se devuelve el primero etiquetado como
+    Python; si no hay, el primero sin etiqueta; si tampoco, el primero.
+
+    Antes solo se reconocía la etiqueta ``python`` en minúscula y pegada: con
+    ```py o ```Python la etiqueta se quedaba como primera línea del código
+    (``NameError: name 'py' is not defined``) y se quemaba un intento del
+    sandbox, y un texto previo que empezara por «python» se tomaba por código.
+    """
     txt = raw.strip()
-    if "```" in txt:
-        # nos quedamos con el contenido del primer bloque cercado
-        parts = txt.split("```")
-        for part in parts:
-            p = part.strip()
-            if p.startswith("python"):
-                return p[len("python"):].strip()
-        # si no hay etiqueta de lenguaje, usa el bloque del medio
-        if len(parts) >= 3:
-            return parts[1].strip()
-    return txt
+    partes = txt.split("```")
+    if len(partes) % 2 == 0:  # número impar de vallas: la última no se cerró
+        linea, salto, _ = partes[-1].partition("\n")
+        abre_linea = not partes[-2].rpartition("\n")[2].strip()
+        if _split_fence_line(linea)[0] not in _PYTHON_TAGS and not (salto and abre_linea):
+            partes[-2:] = ["```".join(partes[-2:])]
+    bloques = []
+    # shortcut: dos ``` dentro de una cadena del propio código forman pareja y se toman
+    # por un bloque (en main también se partía ahí); distinguirlos pide un parser.
+    for bloque in partes[1::2]:  # posiciones impares: dentro de una valla
+        linea, _, resto = bloque.partition("\n")
+        tag, primera = _split_fence_line(linea)
+        cuerpo = "\n".join(p for p in (primera, resto) if p).strip()
+        if cuerpo:  # un bloque vacío no es el código
+            bloques.append((tag, cuerpo))
+    if not bloques:
+        return txt
+    for preferidas in (_PYTHON_TAGS, {""}):
+        for tag, cuerpo in bloques:
+            if tag in preferidas:
+                return cuerpo
+    return bloques[0][1]
 
 
 # --------------------------------------------------------------------------- #
