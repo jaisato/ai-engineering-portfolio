@@ -142,7 +142,24 @@ def test_run_inputs_are_removed_but_figures_kept(tmp_path, fake_docker):
         ("```\ncol1,col2\n```\nEl código:\n```python\nprint(1)\n```", "print(1)"),
         ("Antes ```ruido``` y después:\n```python\nprint(1)\n```", "print(1)"),
         ("Explicación.\n```python\nprint(1)", "print(1)"),  # valla sin cerrar
-        ("```print(1)", "print(1)"),  # sin cerrar y en la misma línea
+        # Un ``` suelto que no abre línea (o sin salto detrás) no es una valla cortada:
+        # código sin vallas con un ``` dentro de una cadena sale tal cual, como en main.
+        ('a = """```"""', 'a = """```"""'),
+        ('print("```")\nprint(2)', 'print("```")\nprint(2)'),
+        ("```python\nprint(1)\n```\nOjo con ``` en el texto.", "print(1)"),
+        ("```print(1)", "```print(1)"),
+        # Cortada, con la valla abierta a media línea: la etiqueta de Python la delata.
+        ("Aquí tienes: ```python\nprint(1)", "print(1)"),
+        ("Aquí tienes: ```python print(1)", "print(1)"),
+        # El código empieza en la línea de la valla y sigue debajo: esa línea no es
+        # la etiqueta (en main se conservaba; con la regex se perdía).
+        ("```python print(1)\n```", "print(1)"),
+        ("```python x = 1\nprint(x)\n```", "x = 1\nprint(x)"),
+        ("```x = 1\nprint(x)\n```", "x = 1\nprint(x)"),
+        ("```python x = 1\nprint(x)\n```\nSalida:\n```\n1\n```", "x = 1\nprint(x)"),
+        # ...pero una etiqueta con atributos o entre llaves sigue siendo etiqueta.
+        ("```python title=x\nprint(1)\n```", "print(1)"),
+        ("```{python}\nprint(1)\n```", "print(1)"),
         ("````python\nprint(1)\n````", "print(1)"),  # valla de cuatro acentos
         # Un bloque vacío no es el código: la respuesta va tal cual, falla en el
         # sandbox y el agente la repara (vacío se "ejecutaba" bien y sin salida).
