@@ -157,9 +157,24 @@ def test_run_inputs_are_removed_but_figures_kept(tmp_path, fake_docker):
         ("```python x = 1\nprint(x)\n```", "x = 1\nprint(x)"),
         ("```x = 1\nprint(x)\n```", "x = 1\nprint(x)"),
         ("```python x = 1\nprint(x)\n```\nSalida:\n```\n1\n```", "x = 1\nprint(x)"),
-        # ...pero una etiqueta con atributos o entre llaves sigue siendo etiqueta.
-        ("```python title=x\nprint(1)\n```", "print(1)"),
+        # Tras la etiqueta de Python todo es código, también una asignación sin
+        # espacios: tomarla por un atributo clave=valor de la valla la descartaba y
+        # la línea siguiente daba NameError en el sandbox.
+        (
+            '```python df=pd.read_csv("/data/data.csv")\nprint(df.describe())\n```',
+            'df=pd.read_csv("/data/data.csv")\nprint(df.describe())',
+        ),
+        ("```python n=10\nprint(n)\n```", "n=10\nprint(n)"),
+        ("```n=10\nprint(n)\n```", "n=10\nprint(n)"),
+        ("```python x+=1\nprint(x)\n```", "x+=1\nprint(x)"),
+        ("```x:int=1\nprint(x)\n```", "x:int=1\nprint(x)"),
+        ("```python df.head()\n```", "df.head()"),
+        ("```df.head()\nprint(1)\n```", "df.head()\nprint(1)"),
+        ("```import x\nprint(x)\n```", "import x\nprint(x)"),
+        ("```python\timport x\nprint(x)\n```", "import x\nprint(x)"),
+        # Una palabra sola en la línea de la valla sí es la etiqueta, sea cual sea.
         ("```{python}\nprint(1)\n```", "print(1)"),
+        ("```bash\npip install x\n```\n```\nprint(1)\n```", "print(1)"),
         ("````python\nprint(1)\n````", "print(1)"),  # valla de cuatro acentos
         # Un bloque vacío no es el código: la respuesta va tal cual, falla en el
         # sandbox y el agente la repara (vacío se "ejecutaba" bien y sin salida).

@@ -65,24 +65,26 @@ def _schema_preview(path: Path, n_rows: int = 5) -> str:
 
 
 _PYTHON_TAGS = {"python", "python3", "py", "py3"}
-#: Lo que sigue a una valla de apertura cuando es solo su etiqueta: el lenguaje
-#: (o nada) y, si acaso, atributos ``clave=valor``. Cualquier otra cosa es código.
-_INFO_RE = re.compile(r"[\w+#.:/{}-]*(?:\s+[\w.-]+=\S+)*")
+#: Una palabra sola en la línea de la valla es su etiqueta de lenguaje (python, bash,
+#: c++, {r}). Solo admite caracteres con los que no se escribe una sentencia: nada de
+#: «=», paréntesis, dos puntos ni espacios.
+_LANG_RE = re.compile(r"[\w+#.{}-]+")
 
 
 def _split_fence_line(line: str) -> tuple[str, str]:
     """(etiqueta, código) de la línea de una valla de apertura.
 
-    ``python`` -> ("python", ""); ``python print(1)`` -> ("python", "print(1)");
-    ``print(1)`` -> ("", "print(1)"): el modelo a veces empieza el código en la
-    misma línea que la valla, con etiqueta o sin ella.
+    ``python`` -> ("python", ""); ``python n=10`` -> ("python", "n=10");
+    ``print(1)`` -> ("", "print(1)"). El modelo a veces empieza el código en la
+    misma línea que la valla: todo lo que no sea una etiqueta sola, o lo que
+    siga a una etiqueta de Python, es código y no se descarta.
     """
     line = line.strip().strip("`").strip()  # el acento de más de una valla de cuatro
-    if _INFO_RE.fullmatch(line):
-        return (line.split() or [""])[0].strip("{}").lower(), ""
-    first, _, rest = line.partition(" ")
-    if first.lower() in _PYTHON_TAGS:
-        return first.lower(), rest
+    if not line or _LANG_RE.fullmatch(line):
+        return line.lower(), ""
+    first, *rest = line.split(None, 1)
+    if rest and first.lower() in _PYTHON_TAGS:
+        return first.lower(), rest[0]
     return "", line
 
 
