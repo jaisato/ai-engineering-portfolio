@@ -125,6 +125,8 @@ def test_run_inputs_are_removed_but_figures_kept(tmp_path, fake_docker):
         ("python es ideal para esto:\n```python\nprint(1)\n```", "print(1)"),
         ("```bash\npip install x\n```\n```python\nprint(1)\n```", "print(1)"),
         ("```python\nprint(1)\nprint(2)", "print(1)\nprint(2)"),  # respuesta cortada
+        ("```print(1)```", "print(1)"),  # valla y código en la misma línea
+        ("```python print(1)```", "print(1)"),
     ],
 )
 def test_extract_code_strips_any_python_fence(raw, code):

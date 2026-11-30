@@ -84,7 +84,13 @@ def _extract_code(raw: str) -> str:
     txt = raw.strip()
     bloques = [(tag.strip().lower(), body) for tag, body in _FENCE_RE.findall(txt)]
     if not bloques:
-        return txt
+        # Valla y código en la misma línea (```print(1)```): no hay salto que separe
+        # la etiqueta, y antes del cambio a la regex sí se quitaban las vallas.
+        partes = txt.split("```")
+        if len(partes) < 3:
+            return txt
+        tag, _, resto = partes[1].strip().partition(" ")
+        return resto.strip() if tag.lower() in _PYTHON_TAGS - {""} else partes[1].strip()
     for tag, body in bloques:
         if tag in _PYTHON_TAGS:
             return body.strip()
