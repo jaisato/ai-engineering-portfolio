@@ -19,7 +19,6 @@ Diferenciadores de "producción" (no de juguete):
 from __future__ import annotations
 
 import csv
-import re
 from pathlib import Path
 
 from langgraph.graph import END, StateGraph
@@ -64,37 +63,45 @@ def _schema_preview(path: Path, n_rows: int = 5) -> str:
     return "\n".join(lines)
 
 
-#: Bloque cercado: la valla de apertura con su etiqueta opcional de lenguaje (lo
-#: que queda de esa línea) y el contenido hasta la valla de cierre, o hasta el
-#: final si la respuesta llegó cortada.
-_FENCE_RE = re.compile(r"```[ \t]*([^\n`]*)\n(.*?)(?:```|\Z)", re.DOTALL)
-_PYTHON_TAGS = {"", "python", "python3", "py", "py3"}
+_PYTHON_TAGS = {"python", "python3", "py", "py3"}
 
 
 def _extract_code(raw: str) -> str:
     """Quita vallas markdown (```python ... ```) si el modelo las añade.
 
-    Se prefiere el primer bloque etiquetado como Python (o sin etiqueta). Antes
-    solo se reconocía la etiqueta ``python`` en minúscula y pegada: con
+    Las vallas se emparejan en orden (abre, cierra, abre...): lo que queda entre
+    una de apertura y la siguiente es un bloque, y el último vale aunque la
+    respuesta llegara cortada sin cerrarlo. Una valla de cierre nunca abre un
+    bloque: con ```print(1)``` seguido de una explicación, se tomaba la
+    explicación por el código. De los bloques se devuelve el primero etiquetado
+    como Python; si no hay, el primero sin etiqueta; si tampoco, el primero.
+
+    Antes solo se reconocía la etiqueta ``python`` en minúscula y pegada: con
     ```py o ```Python la etiqueta se quedaba como primera línea del código
     (``NameError: name 'py' is not defined``) y se quemaba un intento del
-    sandbox; un texto previo que empezara por «python» se tomaba por código, y
-    una respuesta cortada sin valla de cierre se ejecutaba con la valla dentro.
+    sandbox, y un texto previo que empezara por «python» se tomaba por código.
     """
     txt = raw.strip()
-    bloques = [(tag.strip().lower(), body) for tag, body in _FENCE_RE.findall(txt)]
+    bloques = []
+    # shortcut: un ``` dentro de una cadena del propio código descuadra las parejas
+    # (ya pasaba); si llega a importar, hace falta un parser de Markdown.
+    for bloque in txt.split("```")[1::2]:  # posiciones impares: dentro de una valla
+        cabecera, salto, cuerpo = bloque.partition("\n")
+        if not salto:
+            # Valla y código en la misma línea: ```print(1)``` o ```python print(1)```.
+            cabecera, _, cuerpo = bloque.strip().partition(" ")
+            if cabecera.lower() not in _PYTHON_TAGS:
+                cabecera, cuerpo = "", bloque
+        if cuerpo.strip():  # un bloque vacío no es el código
+            # strip("`"): el acento de más de una valla de cuatro (````python).
+            bloques.append((cabecera.strip().strip("`").lower(), cuerpo.strip()))
     if not bloques:
-        # Valla y código en la misma línea (```print(1)```): no hay salto que separe
-        # la etiqueta, y antes del cambio a la regex sí se quitaban las vallas.
-        partes = txt.split("```")
-        if len(partes) < 3:
-            return txt
-        tag, _, resto = partes[1].strip().partition(" ")
-        return resto.strip() if tag.lower() in _PYTHON_TAGS - {""} else partes[1].strip()
-    for tag, body in bloques:
-        if tag in _PYTHON_TAGS:
-            return body.strip()
-    return bloques[0][1].strip()
+        return txt
+    for preferidas in (_PYTHON_TAGS, {""}):
+        for tag, cuerpo in bloques:
+            if tag in preferidas:
+                return cuerpo
+    return bloques[0][1]
 
 
 # --------------------------------------------------------------------------- #

@@ -127,6 +127,27 @@ def test_run_inputs_are_removed_but_figures_kept(tmp_path, fake_docker):
         ("```python\nprint(1)\nprint(2)", "print(1)\nprint(2)"),  # respuesta cortada
         ("```print(1)```", "print(1)"),  # valla y código en la misma línea
         ("```python print(1)```", "print(1)"),
+        # Las vallas se emparejan en orden: la de cierre no abre un bloque nuevo, así
+        # que la prosa que viene detrás no es código.
+        ("```print(1)```\nEste código muestra el resultado.", "print(1)"),
+        ("```python print(1)```\nEste código muestra el resultado.", "print(1)"),
+        ("Usa esto: ```print(1)``` y listo.", "print(1)"),
+        ("```python\nprint(1)\n```\nEste código muestra el resultado.", "print(1)"),
+        ("```python\nprint(1)\n```\n```python\nprint(2)\n```", "print(1)"),  # dos bloques
+        (
+            "```python\nprint(1)\n```\nY para guardarlo:\n```python\nprint(2)\n```\nFin.",
+            "print(1)",
+        ),
+        # Un bloque sin etiqueta (datos, salida) no gana al que dice ser Python.
+        ("```\ncol1,col2\n```\nEl código:\n```python\nprint(1)\n```", "print(1)"),
+        ("Antes ```ruido``` y después:\n```python\nprint(1)\n```", "print(1)"),
+        ("Explicación.\n```python\nprint(1)", "print(1)"),  # valla sin cerrar
+        ("```print(1)", "print(1)"),  # sin cerrar y en la misma línea
+        ("````python\nprint(1)\n````", "print(1)"),  # valla de cuatro acentos
+        # Un bloque vacío no es el código: la respuesta va tal cual, falla en el
+        # sandbox y el agente la repara (vacío se "ejecutaba" bien y sin salida).
+        ("```python\n```", "```python\n```"),
+        ("```\n```\nAhora sí:\n```\nprint(1)\n```", "print(1)"),
     ],
 )
 def test_extract_code_strips_any_python_fence(raw, code):
@@ -134,3 +155,16 @@ def test_extract_code_strips_any_python_fence(raw, code):
     from src.graph import _extract_code
 
     assert _extract_code(raw) == code
+
+
+def test_generate_code_node_sends_the_code_not_the_explanation(monkeypatch):
+    """Con ```print(1)``` y una explicación detrás, al sandbox llegaba la explicación."""
+    from src import graph
+
+    class FakeLLM:
+        def generate(self, prompt):
+            return "```print(1)```\nEste código muestra el resultado."
+
+    monkeypatch.setattr(graph, "get_llm", lambda: FakeLLM())
+    state = {"question": "¿cuánto es?", "plan": "", "schema_preview": "a,b"}
+    assert graph.node_generate_code(state) == {"code": "print(1)"}
