@@ -102,8 +102,14 @@ def node_rerank(state: RAGState) -> RAGState:
     return {"reranked": top}
 
 
-#: Primer veredicto de la respuesta del juez: «SUFICIENTE» o «INSUFICIENTE».
-_VERDICT_RE = re.compile(r"\b(IN)?SUFICIENTE\b")
+#: «SUFICIENTE» como palabra: ni «INSUFICIENTE» ni «AUTOSUFICIENTE» (`_` no cuenta
+#: como letra, por «_SUFICIENTE_»).
+_SUFFICIENT_RE = re.compile(r"(?<![^\W_])SUFICIENTES?(?![^\W_])")
+#: Señales de lo contrario: «INSUFICIENTE» o una negación poco antes de
+#: «SUFICIENTE» («no es suficiente», «no hay contexto suficiente»).
+_INSUFFICIENT_RE = re.compile(
+    r"\bIN[\s-]?SUFICIENTES?\b|\b(?:NO|NI|TAMPOCO)\b(?:\s+\w+){0,3}?\s+SUFICIENTES?\b"
+)
 
 
 def is_sufficient(verdict: str) -> bool:
@@ -111,11 +117,13 @@ def is_sufficient(verdict: str) -> bool:
 
     ``"SUFICIENTE" in verdict`` era cierto también con «INSUFICIENTE», que lo
     contiene: el agente nunca reformulaba y el bucle corrective-RAG era código
-    muerto. Manda el primer veredicto que aparezca; sin ninguno, insuficiente
-    (como antes).
+    muerto. Tampoco basta con el primer veredicto que aparezca: «No es
+    suficiente» o «Sería suficiente si…: INSUFICIENTE» también dicen que no.
+    Solo es suficiente si lo dice y nada lo niega; ante la duda, insuficiente
+    (cuesta una reformulación, acotada por MAX_REFINE_ATTEMPTS).
     """
-    match = _VERDICT_RE.search(verdict.upper())
-    return match is not None and match.group(1) is None
+    text = verdict.upper()
+    return bool(_SUFFICIENT_RE.search(text)) and not _INSUFFICIENT_RE.search(text)
 
 
 def node_grade(state: RAGState) -> RAGState:

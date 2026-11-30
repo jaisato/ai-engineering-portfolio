@@ -189,6 +189,20 @@ def test_refined_query_replaces_sub_queries_after_refine(monkeypatch):
         ("El contexto es INSUFICIENTE", False),
         ("No lo sé", False),
         ("", False),
+        # El caso contrario: «suficiente» dentro de una frase que lo niega, o antes
+        # del veredicto real. Ante la duda, insuficiente (cuesta una reformulación).
+        ("No es suficiente", False),
+        ("NO SUFICIENTE", False),
+        ("El contexto no resulta suficiente para responder con rigor", False),
+        ("No hay contexto suficiente", False),
+        ("Sería suficiente si citara el artículo 33, pero no lo cita: INSUFICIENTE", False),
+        ("SUFICIENTE o INSUFICIENTE: INSUFICIENTE", False),
+        ("in-suficiente", False),
+        ("Es autosuficiente", False),
+        ("El contexto es suficiente; no falta nada", True),
+        ("No cabe duda de que el contexto es suficiente", True),
+        ("Los fragmentos son suficientes", True),
+        ("_SUFICIENTE_", True),
     ],
 )
 def test_grade_verdict_parsing(verdict, expected):
