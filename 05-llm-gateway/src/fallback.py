@@ -85,6 +85,16 @@ def _is_request_error(exc: Exception) -> bool:
     return _http_status(exc) in _REQUEST_ERROR_STATUSES
 
 
+def request_error_status(exc: Exception) -> int | None:
+    """El código (400, 413 o 422) si el proveedor rechazó la petición; None si no.
+
+    La API lo devuelve tal cual al cliente: repetir esa petición da lo mismo, y
+    un 503 «reintenta más tarde» le hacía repetirla sin fin.
+    """
+    status = _http_status(exc)
+    return status if status in _REQUEST_ERROR_STATUSES else None
+
+
 def _call_with_retries(model: str, prompt: str) -> ProviderResponse:
     last_exc: Exception | None = None
     for attempt in range(config.MAX_RETRIES + 1):
@@ -127,5 +137,21 @@ def resilient_complete(model: str, prompt: str) -> tuple[ProviderResponse, str]:
             # Solo el tipo: el mensaje del proveedor (URL, cuerpo de la respuesta,
             # a veces el prompt) viajaba al cliente en el campo `reason`.
             note = f"primario falló ({type(e).__name__}); uso respaldo '{config.FALLBACK_MODEL}'"
-            return _call_with_retries(config.FALLBACK_MODEL, prompt), note
+            try:
+                return _call_with_retries(config.FALLBACK_MODEL, prompt), note
+            except Exception as fallback_exc:
+                if _is_request_error(e) or not _is_request_error(fallback_exc):
+                    raise
+                # El primario solo estaba caído: que el respaldo rechace el prompt no
+                # dice que el primario lo vaya a rechazar. Su error (503), no un 4xx
+                # que el cliente tomaría por «no lo repitas».
+                raise e from fallback_exc
+        if _is_request_error(e) and (note or model != config.FALLBACK_MODEL):
+            # Lo mismo si el otro modelo tenía el circuito abierto (el primario, y lo ha
+            # probado solo el respaldo; o el respaldo, y solo el primario): no ha visto el
+            # prompt y puede aceptarlo al recuperarse. Solo una petición dirigida al
+            # propio modelo de respaldo, sin otro al que pasarla, es un rechazo definitivo.
+            raise RuntimeError(
+                f"'{_breaker_key(model)}' rechazó la petición y el otro modelo tiene el circuito abierto"
+            ) from e
         raise

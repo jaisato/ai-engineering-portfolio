@@ -352,3 +352,148 @@ def test_a_broken_cache_does_not_take_the_gateway_down(monkeypatch, fail_get, fa
     provider.assert_called_once()
     assert broken.puts == 1
     assert gateway.stats_snapshot()["requests"] == before + 1
+
+
+@pytest.mark.parametrize("status", [400, 413, 422])
+def test_a_rejected_prompt_is_a_4xx_not_a_retry_later_503(monkeypatch, status):
+    """El proveedor rechaza la petición: repetirla da lo mismo. La API respondía 503
+    «reintenta más tarde» y el cliente la repetía sin fin; ahora, su mismo código."""
+    client, process = _api_client(monkeypatch)
+    error = _ProviderHTTPError(status, "status_code")
+    error.args = ("upstream https://provider.internal/v1?key=SECRET rechazó: hola",)
+    process.side_effect = error
+    r = client.post("/v1/chat", json={"prompt": "hola"})
+    assert r.status_code == status
+    assert "SECRET" not in r.text and "hola" not in r.text
+
+
+def test_a_prompt_rejected_by_primary_and_fallback_reaches_the_client_as_4xx(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from src import fallback
+
+    gateway = importlib.import_module("src.gateway")
+    monkeypatch.setattr(config, "GATEWAY_API_KEY", "")
+    monkeypatch.setattr(config, "MAX_RETRIES", 2)
+    monkeypatch.setattr(config, "RETRY_BACKOFF", 0.0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", "gemini-2.5-flash")
+    monkeypatch.setattr(fallback, "_breaker", fallback.CircuitBreaker(threshold=3, cooldown=30))
+    provider = Mock(side_effect=_ProviderHTTPError(400, "code"))
+    monkeypatch.setattr(fallback, "complete", provider)
+    r = TestClient(gateway.app).post(
+        "/v1/chat", json={"prompt": "prompt que el proveedor rechaza", "use_cache": False}
+    )
+    assert r.status_code == 400
+    # Un intento en el modelo elegido y otro en el respaldo, sin reintentos.
+    assert provider.call_count == 2
+
+
+def test_a_provider_outage_after_a_rejection_is_still_503(monkeypatch):
+    client, process = _api_client(monkeypatch)
+    process.side_effect = _ProviderHTTPError(503, "code")
+    assert client.post("/v1/chat", json={"prompt": "hola"}).status_code == 503
+
+
+@pytest.mark.parametrize(
+    ("primary_status", "fallback_status"),
+    [(503, 400), (400, 503)],
+    ids=["primario-caido-respaldo-rechaza", "primario-rechaza-respaldo-caido"],
+)
+def test_a_rejection_is_only_a_4xx_when_no_model_was_just_down(
+    monkeypatch, primary_status, fallback_status
+):
+    """Si uno de los dos modelos solo estaba caído, el rechazo del otro no es definitivo:
+    el cliente debe reintentar más tarde (503), no dar el prompt por inválido."""
+    from fastapi.testclient import TestClient
+
+    from src import fallback
+
+    gateway = importlib.import_module("src.gateway")
+    monkeypatch.setattr(config, "GATEWAY_API_KEY", "")
+    monkeypatch.setattr(config, "MAX_RETRIES", 0)
+    monkeypatch.setattr(config, "RETRY_BACKOFF", 0.0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", "gemini-2.5-flash")
+    monkeypatch.setattr(fallback, "_breaker", fallback.CircuitBreaker(threshold=3, cooldown=30))
+    models: list[str] = []
+
+    def provider(model, prompt):
+        models.append(model)
+        raise _ProviderHTTPError(fallback_status if model == "gemini-2.5-flash" else primary_status)
+
+    monkeypatch.setattr(fallback, "complete", provider)
+    r = TestClient(gateway.app).post(
+        "/v1/chat", json={"prompt": "prompt que el proveedor rechaza", "use_cache": False}
+    )
+    assert models[-1] == "gemini-2.5-flash" and models[0] != "gemini-2.5-flash"
+    assert r.status_code == 503
+
+
+# Estado de cada modelo -> resultado para el cliente: "ok", 413 (rechazo definitivo,
+# el código del proveedor) o 503 (reintenta más tarde). Un rechazo solo es definitivo
+# si lo han dado todos los modelos que podían atender la petición: si uno estaba caído
+# o con el circuito abierto, puede aceptarla en cuanto se recupere.
+_PRIMARY, _FALLBACK = "gemini-2.5-pro", "gemini-2.5-flash"
+_COMBINATIONS = [
+    ("ok", "rechaza", "ok"),
+    ("rechaza", "ok", "ok"),
+    ("rechaza", "rechaza", 413),
+    ("rechaza", "caído", 503),
+    ("rechaza", "circuito", 503),
+    ("caído", "ok", "ok"),
+    ("caído", "rechaza", 503),
+    ("caído", "caído", 503),
+    ("caído", "circuito", 503),
+    ("circuito", "ok", "ok"),
+    ("circuito", "rechaza", 503),
+    ("circuito", "caído", 503),
+    ("circuito", "circuito", 503),
+]
+
+
+@pytest.mark.parametrize(("primary", "fallback_state", "expected"), _COMBINATIONS)
+def test_every_primary_and_fallback_combination(monkeypatch, primary, fallback_state, expected):
+    from src import fallback
+
+    monkeypatch.setattr(config, "MAX_RETRIES", 0)
+    monkeypatch.setattr(config, "RETRY_BACKOFF", 0.0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", _FALLBACK)
+    breaker = fallback.CircuitBreaker(threshold=1, cooldown=30)
+    monkeypatch.setattr(fallback, "_breaker", breaker)
+    states = {_PRIMARY: primary, _FALLBACK: fallback_state}
+    for model, state in states.items():
+        if state == "circuito":
+            breaker.record_failure(fallback._breaker_key(model))
+
+    def provider(model, prompt):
+        state = states[model]
+        assert state != "circuito", f"{model} tiene el circuito abierto y no debía llamarse"
+        if state == "ok":
+            return ProviderResponse("ok", model, "gemini", 1, 1)
+        raise _ProviderHTTPError(413 if state == "rechaza" else 503)
+
+    monkeypatch.setattr(fallback, "complete", provider)
+    try:
+        fallback.resilient_complete(_PRIMARY, "prompt")
+        outcome = "ok"
+    except Exception as exc:  # noqa: BLE001 - se clasifica igual que en gateway.chat
+        outcome = fallback.request_error_status(exc) or 503
+    assert outcome == expected
+
+
+@pytest.mark.parametrize(("state", "expected"), [("rechaza", 413), ("caído", 503), ("circuito", 503)])
+def test_a_request_routed_to_the_fallback_model_itself_has_no_second_chance(monkeypatch, state, expected):
+    """Sin otro modelo al que pasar la petición, su rechazo es definitivo."""
+    from src import fallback
+
+    monkeypatch.setattr(config, "MAX_RETRIES", 0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", _FALLBACK)
+    breaker = fallback.CircuitBreaker(threshold=1, cooldown=30)
+    if state == "circuito":
+        breaker.record_failure(fallback._breaker_key(_FALLBACK))
+    monkeypatch.setattr(fallback, "_breaker", breaker)
+    monkeypatch.setattr(
+        fallback, "complete", Mock(side_effect=_ProviderHTTPError(413 if state == "rechaza" else 503))
+    )
+    with pytest.raises(Exception) as excinfo:
+        fallback.resilient_complete(_FALLBACK, "prompt")
+    assert (fallback.request_error_status(excinfo.value) or 503) == expected
