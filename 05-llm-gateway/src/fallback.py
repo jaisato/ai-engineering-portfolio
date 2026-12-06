@@ -137,5 +137,18 @@ def resilient_complete(model: str, prompt: str) -> tuple[ProviderResponse, str]:
             # Solo el tipo: el mensaje del proveedor (URL, cuerpo de la respuesta,
             # a veces el prompt) viajaba al cliente en el campo `reason`.
             note = f"primario falló ({type(e).__name__}); uso respaldo '{config.FALLBACK_MODEL}'"
-            return _call_with_retries(config.FALLBACK_MODEL, prompt), note
+            try:
+                return _call_with_retries(config.FALLBACK_MODEL, prompt), note
+            except Exception as fallback_exc:
+                if _is_request_error(e) or not _is_request_error(fallback_exc):
+                    raise
+                # El primario solo estaba caído: que el respaldo rechace el prompt no
+                # dice que el primario lo vaya a rechazar. Su error (503), no un 4xx
+                # que el cliente tomaría por «no lo repitas».
+                raise e from fallback_exc
+        if note and _is_request_error(e):
+            # Lo mismo con el primario en enfriamiento: solo lo ha probado el respaldo.
+            raise RuntimeError(
+                f"Circuito abierto para '{primary_key}' y el respaldo rechazó la petición"
+            ) from e
         raise

@@ -392,3 +392,52 @@ def test_a_provider_outage_after_a_rejection_is_still_503(monkeypatch):
     client, process = _api_client(monkeypatch)
     process.side_effect = _ProviderHTTPError(503, "code")
     assert client.post("/v1/chat", json={"prompt": "hola"}).status_code == 503
+
+
+@pytest.mark.parametrize(
+    ("primary_status", "fallback_status"),
+    [(503, 400), (400, 503)],
+    ids=["primario-caido-respaldo-rechaza", "primario-rechaza-respaldo-caido"],
+)
+def test_a_rejection_is_only_a_4xx_when_no_model_was_just_down(
+    monkeypatch, primary_status, fallback_status
+):
+    """Si uno de los dos modelos solo estaba caído, el rechazo del otro no es definitivo:
+    el cliente debe reintentar más tarde (503), no dar el prompt por inválido."""
+    from fastapi.testclient import TestClient
+
+    from src import fallback
+
+    gateway = importlib.import_module("src.gateway")
+    monkeypatch.setattr(config, "GATEWAY_API_KEY", "")
+    monkeypatch.setattr(config, "MAX_RETRIES", 0)
+    monkeypatch.setattr(config, "RETRY_BACKOFF", 0.0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", "gemini-2.5-flash")
+    monkeypatch.setattr(fallback, "_breaker", fallback.CircuitBreaker(threshold=3, cooldown=30))
+    models: list[str] = []
+
+    def provider(model, prompt):
+        models.append(model)
+        raise _ProviderHTTPError(fallback_status if model == "gemini-2.5-flash" else primary_status)
+
+    monkeypatch.setattr(fallback, "complete", provider)
+    r = TestClient(gateway.app).post(
+        "/v1/chat", json={"prompt": "prompt que el proveedor rechaza", "use_cache": False}
+    )
+    assert models[-1] == "gemini-2.5-flash" and models[0] != "gemini-2.5-flash"
+    assert r.status_code == 503
+
+
+def test_a_rejection_by_the_fallback_with_the_primary_circuit_open_is_not_a_4xx(monkeypatch):
+    from src import fallback
+
+    monkeypatch.setattr(config, "FALLBACK_MODEL", "gemini-2.5-flash")
+    breaker = fallback.CircuitBreaker(threshold=1, cooldown=30)
+    breaker.record_failure(fallback._breaker_key("gemini-2.5-pro"))
+    monkeypatch.setattr(fallback, "_breaker", breaker)
+    provider = Mock(side_effect=_ProviderHTTPError(413))
+    monkeypatch.setattr(fallback, "complete", provider)
+    with pytest.raises(Exception) as excinfo:
+        fallback.resilient_complete("gemini-2.5-pro", "hola")
+    assert [c.args[0] for c in provider.call_args_list] == ["gemini-2.5-flash"]
+    assert fallback.request_error_status(excinfo.value) is None
