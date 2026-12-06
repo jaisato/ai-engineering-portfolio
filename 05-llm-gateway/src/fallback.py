@@ -146,9 +146,12 @@ def resilient_complete(model: str, prompt: str) -> tuple[ProviderResponse, str]:
                 # dice que el primario lo vaya a rechazar. Su error (503), no un 4xx
                 # que el cliente tomaría por «no lo repitas».
                 raise e from fallback_exc
-        if note and _is_request_error(e):
-            # Lo mismo con el primario en enfriamiento: solo lo ha probado el respaldo.
+        if _is_request_error(e) and (note or model != config.FALLBACK_MODEL):
+            # Lo mismo si el otro modelo tenía el circuito abierto (el primario, y lo ha
+            # probado solo el respaldo; o el respaldo, y solo el primario): no ha visto el
+            # prompt y puede aceptarlo al recuperarse. Solo una petición dirigida al
+            # propio modelo de respaldo, sin otro al que pasarla, es un rechazo definitivo.
             raise RuntimeError(
-                f"Circuito abierto para '{primary_key}' y el respaldo rechazó la petición"
+                f"'{_breaker_key(model)}' rechazó la petición y el otro modelo tiene el circuito abierto"
             ) from e
         raise
