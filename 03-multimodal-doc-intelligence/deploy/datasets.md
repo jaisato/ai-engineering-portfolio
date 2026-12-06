@@ -41,8 +41,12 @@ exactitud cuesta* esa privacidad — y por eso `evaluate.py` compara ambos backe
    emoji: 📄
    sdk: gradio
    app_file: app.py
+   python_version: "3.11"
    ---
    ```
+   `python_version`: `requirements.txt` exige Pillow 13, que necesita Python 3.11 o
+   posterior, y un Space usa 3.10 si no se le indica otra (la misma 3.11 que el
+   `Dockerfile` y el CI).
 3. Secreto `GEMINI_API_KEY` en *Settings*. Variable `VLM_BACKEND=gemini`.
 
 > El backend **local** requiere GPU. En HF necesitarías un Space con GPU (de pago).

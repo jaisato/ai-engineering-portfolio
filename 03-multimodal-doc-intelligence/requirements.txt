@@ -5,12 +5,12 @@ google-genai>=0.3.0
 transformers>=4.49
 accelerate>=1.0
 bitsandbytes>=0.44          # cuantización 4-bit del VLM local
-pillow>=10.3
+pillow>=13.0                # las 12.x y anteriores tienen avisos de decodificación de imágenes
 qwen-vl-utils>=0.0.8        # utilidades para la familia Qwen2.5-VL (si usas ese modelo)
 
 # Validación y demo
 pydantic>=2.7
-gradio>=4.44
+gradio>=6.32                # las 4.x-6.15 tienen avisos publicados; 6.32 admite Pillow 13
 python-dotenv>=1.0
 
 # torch con CUDA aparte (ver README):

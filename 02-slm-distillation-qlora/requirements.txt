@@ -14,7 +14,7 @@ google-genai>=0.3.0
 
 # Validación de esquema y demo
 pydantic>=2.7
-gradio>=4.44
+gradio>=6.32                 # las 4.x-6.15 tienen avisos publicados; 6.32 admite Pillow 13
 python-dotenv>=1.0
 
 # torch con CUDA se instala aparte (ver README):
