@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from src import config, costs
 from src.cache import SemanticCache
-from src.fallback import resilient_complete
+from src.fallback import request_error_status, resilient_complete
 from src.router import route
 
 _cache = SemanticCache()
@@ -224,6 +224,15 @@ def chat(req: ChatRequest) -> dict:
     try:
         result = process_request(req.prompt, req.task_hint, req.force_model, req.use_cache)
     except Exception as exc:  # primario y respaldo agotados: fallo de dependencia
+        status = request_error_status(exc)
+        if status is not None:
+            # El proveedor rechazó el prompt (400/413/422), también en el respaldo si
+            # lo había: no es una caída. Con el 503 de abajo el cliente lo reintentaba
+            # sin fin; sin el mensaje del proveedor, que puede citar el prompt o su URL.
+            _log.info("El proveedor LLM rechazó la petición (HTTP %s)", status)
+            raise HTTPException(
+                status, "El proveedor LLM rechazó la petición (prompt no admitido o demasiado largo)"
+            ) from exc
         # Sin esto, un proveedor caído era un 500 con la traza del SDK en el log
         # del servidor; para el cliente es un 503 sin detalles internos.
         _log.warning("Sin proveedor LLM disponible: %s", type(exc).__name__)

@@ -352,3 +352,43 @@ def test_a_broken_cache_does_not_take_the_gateway_down(monkeypatch, fail_get, fa
     provider.assert_called_once()
     assert broken.puts == 1
     assert gateway.stats_snapshot()["requests"] == before + 1
+
+
+@pytest.mark.parametrize("status", [400, 413, 422])
+def test_a_rejected_prompt_is_a_4xx_not_a_retry_later_503(monkeypatch, status):
+    """El proveedor rechaza la petición: repetirla da lo mismo. La API respondía 503
+    «reintenta más tarde» y el cliente la repetía sin fin; ahora, su mismo código."""
+    client, process = _api_client(monkeypatch)
+    error = _ProviderHTTPError(status, "status_code")
+    error.args = ("upstream https://provider.internal/v1?key=SECRET rechazó: hola",)
+    process.side_effect = error
+    r = client.post("/v1/chat", json={"prompt": "hola"})
+    assert r.status_code == status
+    assert "SECRET" not in r.text and "hola" not in r.text
+
+
+def test_a_prompt_rejected_by_primary_and_fallback_reaches_the_client_as_4xx(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from src import fallback
+
+    gateway = importlib.import_module("src.gateway")
+    monkeypatch.setattr(config, "GATEWAY_API_KEY", "")
+    monkeypatch.setattr(config, "MAX_RETRIES", 2)
+    monkeypatch.setattr(config, "RETRY_BACKOFF", 0.0)
+    monkeypatch.setattr(config, "FALLBACK_MODEL", "gemini-2.5-flash")
+    monkeypatch.setattr(fallback, "_breaker", fallback.CircuitBreaker(threshold=3, cooldown=30))
+    provider = Mock(side_effect=_ProviderHTTPError(400, "code"))
+    monkeypatch.setattr(fallback, "complete", provider)
+    r = TestClient(gateway.app).post(
+        "/v1/chat", json={"prompt": "prompt que el proveedor rechaza", "use_cache": False}
+    )
+    assert r.status_code == 400
+    # Un intento en el modelo elegido y otro en el respaldo, sin reintentos.
+    assert provider.call_count == 2
+
+
+def test_a_provider_outage_after_a_rejection_is_still_503(monkeypatch):
+    client, process = _api_client(monkeypatch)
+    process.side_effect = _ProviderHTTPError(503, "code")
+    assert client.post("/v1/chat", json={"prompt": "hola"}).status_code == 503

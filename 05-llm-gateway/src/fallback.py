@@ -85,6 +85,16 @@ def _is_request_error(exc: Exception) -> bool:
     return _http_status(exc) in _REQUEST_ERROR_STATUSES
 
 
+def request_error_status(exc: Exception) -> int | None:
+    """El código (400, 413 o 422) si el proveedor rechazó la petición; None si no.
+
+    La API lo devuelve tal cual al cliente: repetir esa petición da lo mismo, y
+    un 503 «reintenta más tarde» le hacía repetirla sin fin.
+    """
+    status = _http_status(exc)
+    return status if status in _REQUEST_ERROR_STATUSES else None
+
+
 def _call_with_retries(model: str, prompt: str) -> ProviderResponse:
     last_exc: Exception | None = None
     for attempt in range(config.MAX_RETRIES + 1):
